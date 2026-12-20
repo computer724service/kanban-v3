@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="Kanban Parsa - مدیریت کارها به سبک کانبان | Simple & Powerful Kanban" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Kanban Parsa" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <title>Kanban Parsa</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Header -->
+    <header class="header">
+      <!-- Hamburger / Settings button – positioned on the start side (right in RTL/fa, left in LTR/en) -->
+      <button id="btn-settings" class="hamburger-btn" title="تنظیمات / Settings" aria-label="Menu">
+        <span></span>
+        <span></span>
+        <span></span>
+      </button>
+
+      <div class="header-center">
+        <h1 class="logo">
+          <span class="logo-mark">▣</span>
+          <span class="logo-text" data-i18n="appName">Kanban Parsa</span>
+        </h1>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-search" class="btn-icon" title="جستجو / Search">🔍</button>
+        <button id="btn-add-column" class="btn-primary" data-i18n="addColumn">+ ستون جدید</button>
+      </div>
+    </header>
+
+    <!-- Search bar (hidden by default) -->
+    <div id="search-bar" class="search-bar hidden">
+      <input type="text" id="search-input" placeholder="جستجو در کارت‌ها..." data-i18n-placeholder="searchPlaceholder" />
+      <button id="btn-close-search" class="btn-icon">✕</button>
+    </div>
+
+    <!-- Board -->
+    <main id="board" class="board">
+      <!-- columns render here -->
+    </main>
+
+    <!-- Settings Panel -->
+    <div id="settings-panel" class="side-panel hidden">
+      <div class="side-panel-header">
+        <h2 data-i18n="settings">تنظیمات</h2>
+        <button id="btn-close-settings" class="btn-icon">✕</button>
+      </div>
+      <div class="side-panel-body">
+        <!-- Language -->
+        <div class="setting-group">
+          <label data-i18n="language">زبان / Language</label>
+          <div class="toggle-group">
+            <button class="lang-btn active" data-lang="fa">فارسی</button>
+            <button class="lang-btn" data-lang="en">English</button>
+          </div>
+        </div>
+
+        <!-- Theme Mode -->
+        <div class="setting-group">
+          <label data-i18n="themeMode">حالت نمایش</label>
+          <div class="toggle-group">
+            <button class="mode-btn" data-mode="light" data-i18n="light">روز</button>
+            <button class="mode-btn" data-mode="dark" data-i18n="dark">شب</button>
+            <button class="mode-btn active" data-mode="system" data-i18n="system">خودکار</button>
+          </div>
+        </div>
+
+        <!-- Color Themes -->
+        <div class="setting-group">
+          <label data-i18n="colorTheme">تم رنگی</label>
+          <div class="theme-grid">
+            <button class="theme-swatch active" data-theme="mono" title="سیاه و سفید">
+              <span class="swatch-preview mono"></span>
+              <span>Mono</span>
+            </button>
+            <button class="theme-swatch" data-theme="ocean" title="اقیانوسی">
+              <span class="swatch-preview ocean"></span>
+              <span>Ocean</span>
+            </button>
+            <button class="theme-swatch" data-theme="forest" title="طبیعت">
+              <span class="swatch-preview forest"></span>
+              <span>Forest</span>
+            </button>
+            <button class="theme-swatch" data-theme="sunset" title="غروب">
+              <span class="swatch-preview sunset"></span>
+              <span>Sunset</span>
+            </button>
+            <button class="theme-swatch" data-theme="lavender" title="پاستلی">
+              <span class="swatch-preview lavender"></span>
+              <span>Lavender</span>
+            </button>
+            <button class="theme-swatch" data-theme="slate" title="حرفه‌ای">
+              <span class="swatch-preview slate"></span>
+              <span>Slate</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Calendar -->
+        <div class="setting-group">
+          <label data-i18n="calendar">تقویم</label>
+          <div class="toggle-group">
+            <button class="cal-btn active" data-cal="jalali" data-i18n="jalali">شمسی</button>
+            <button class="cal-btn" data-cal="gregorian" data-i18n="gregorian">میلادی</button>
+          </div>
+        </div>
+
+        <!-- Data -->
+        <div class="setting-group">
+          <label data-i18n="data">داده</label>
+          <button id="btn-export" class="btn-secondary" data-i18n="export">خروجی گرفتن (JSON)</button>
+          <button id="btn-import" class="btn-secondary" data-i18n="import">وارد کردن</button>
+          <input type="file" id="import-file" accept=".json" class="hidden" />
+          <button id="btn-reset" class="btn-danger-outline" data-i18n="reset">پاک کردن همه داده‌ها</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Card Modal -->
+    <div id="modal-overlay" class="modal-overlay hidden">
+      <div class="modal">
+        <div class="modal-header">
+          <h2 id="modal-title" data-i18n="newCard">کارت جدید</h2>
+          <button id="btn-close-modal" class="btn-icon">✕</button>
+        </div>
+        <div class="modal-body">
+          <label data-i18n="title">عنوان</label>
+          <input type="text" id="card-title" placeholder="عنوان کارت..." data-i18n-placeholder="cardTitlePlaceholder" />
+
+          <label data-i18n="description">توضیحات</label>
+          <textarea id="card-desc" rows="3" placeholder="توضیحات اختیاری..." data-i18n-placeholder="cardDescPlaceholder"></textarea>
+
+          <div class="form-row">
+            <div>
+              <label data-i18n="priority">اولویت</label>
+              <select id="card-priority">
+                <option value="low" data-i18n="priorityLow">کم</option>
+                <option value="medium" selected data-i18n="priorityMedium">متوسط</option>
+                <option value="high" data-i18n="priorityHigh">بالا</option>
+                <option value="urgent" data-i18n="priorityUrgent">فوری</option>
+              </select>
+            </div>
+            <div>
+              <label data-i18n="dueDate">تاریخ سررسید</label>
+              <input type="date" id="card-due" />
+            </div>
+          </div>
+
+          <label data-i18n="labels">برچسب‌ها</label>
+          <div class="labels-input">
+            <button class="label-chip" data-label="blue">آبی</button>
+            <button class="label-chip" data-label="green">سبز</button>
+            <button class="label-chip" data-label="orange">نارنجی</button>
+            <button class="label-chip" data-label="red">قرمز</button>
+            <button class="label-chip" data-label="purple">بنفش</button>
+          </div>
+
+          <label data-i18n="checklist">چک‌لیست</label>
+          <div id="checklist-container"></div>
+          <button id="btn-add-checkitem" class="btn-small">+ آیتم</button>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-delete-card" class="btn-danger hidden" data-i18n="deleteCard">حذف کارت</button>
+          <button id="btn-save-card" class="btn-primary" data-i18n="save">ذخیره</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
