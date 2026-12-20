@@ -291,15 +291,38 @@ body {
 }
 .hidden { display: none !important; }
 
-/* Board */
+/* Board – desktop: columns side by side */
 .board {
   display: flex;
+  flex-direction: row;
   gap: 16px;
   padding: 16px;
   overflow-x: auto;
   flex: 1;
   align-items: flex-start;
   min-height: calc(100vh - 70px);
+  transition: padding 0.25s ease;
+}
+
+/* When settings panel is open on desktop, push board so columns stay visible */
+@media (min-width: 900px) {
+  #app.panel-open .board {
+    padding-inline-start: 336px; /* panel width + gap */
+  }
+}
+
+/* Mobile: columns stacked vertically */
+@media (max-width: 768px) {
+  .board {
+    flex-direction: column;
+    align-items: stretch;
+    overflow-x: hidden;
+  }
+  .column {
+    min-width: 100% !important;
+    max-width: 100% !important;
+    width: 100%;
+  }
 }
 
 .column {
@@ -307,11 +330,74 @@ body {
   border-radius: var(--radius);
   min-width: 280px;
   max-width: 300px;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   max-height: calc(100vh - 100px);
   box-shadow: var(--shadow);
 }
+
+/* Stage colors for main columns */
+.column-todo {
+  background: #fee2e2; /* قرمز کم‌رنگ */
+  border-top: 3px solid #ef4444;
+}
+.column-doing {
+  background: #fef9c3; /* زرد کم‌رنگ */
+  border-top: 3px solid #eab308;
+}
+.column-done {
+  background: #dcfce7; /* سبز کم‌رنگ */
+  border-top: 3px solid #22c55e;
+}
+
+/* Dark mode adjustments */
+[data-mode="dark"] .column-todo,
+html.dark .column-todo {
+  background: #450a0a;
+  border-top-color: #f87171;
+}
+[data-mode="dark"] .column-doing,
+html.dark .column-doing {
+  background: #422006;
+  border-top-color: #facc15;
+}
+[data-mode="dark"] .column-done,
+html.dark .column-done {
+  background: #052e16;
+  border-top-color: #4ade80;
+}
+
+/* Also support data-theme on html when mode is applied via attribute */
+html[data-mode="dark"] .column-todo { background: #450a0a; border-top-color: #f87171; }
+html[data-mode="dark"] .column-doing { background: #422006; border-top-color: #facc15; }
+html[data-mode="dark"] .column-done { background: #052e16; border-top-color: #4ade80; }
+
+.column-title-locked {
+  flex: 1;
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: var(--text);
+  padding: 4px 0;
+  user-select: none;
+}
+
+.column-stage {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.column-todo .column-stage { background: #ef4444; }
+.column-doing .column-stage { background: #ca8a04; }
+.column-done .column-stage { background: #16a34a; }
 
 .column-header {
   display: flex;

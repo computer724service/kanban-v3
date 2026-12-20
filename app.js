@@ -1,4 +1,4 @@
-// ===== Kanban Parsa v3 - Main Logic =====
+// ===== Kanban Parsa v5 - Main Logic =====
 
 const STORAGE_KEY = 'kanban-parsa-v2-data'; // keep same key so previous data is preserved
 const SETTINGS_KEY = 'kanban-parsa-v2-settings';
@@ -29,6 +29,8 @@ function loadAll() {
 
     const sRaw = localStorage.getItem(SETTINGS_KEY);
     if (sRaw) settings = { ...settings, ...JSON.parse(sRaw) };
+
+    ensureLockedColumns();
   } catch (e) {
     console.error(e);
     initDefaultBoard();
@@ -48,7 +50,10 @@ function initDefaultBoard() {
     columns: [
       {
         id: 1,
-        title: 'برای انجام / To Do',
+        key: 'todo',
+        stage: 1,
+        locked: true,
+        title: '',
         cards: [
           { id: 1, title: 'طراحی رابط کاربری', desc: 'طراحی صفحات اصلی', priority: 'high', due: '', labels: ['blue'], checklist: [] },
           { id: 2, title: 'تنظیم پروژه', desc: '', priority: 'medium', due: '', labels: [], checklist: [] }
@@ -56,14 +61,20 @@ function initDefaultBoard() {
       },
       {
         id: 2,
-        title: 'در حال انجام / Doing',
+        key: 'doing',
+        stage: 2,
+        locked: true,
+        title: '',
         cards: [
           { id: 3, title: 'پیاده‌سازی درگ‌اند‌دراپ', desc: 'جابجایی کارت‌ها', priority: 'high', due: '', labels: ['green'], checklist: [{ text: 'رویدادها', done: true }, { text: 'استایل', done: false }] }
         ]
       },
       {
         id: 3,
-        title: 'انجام شده / Done',
+        key: 'done',
+        stage: 3,
+        locked: true,
+        title: '',
         cards: [
           { id: 4, title: 'تحقیق درباره کانبان', desc: '', priority: 'low', due: '', labels: [], checklist: [] }
         ]
@@ -72,6 +83,45 @@ function initDefaultBoard() {
     nextId: 5
   };
   saveState();
+}
+
+/** Ensure first three classic columns stay locked and in correct order */
+function ensureLockedColumns() {
+  const defaults = [
+    { id: 1, key: 'todo', stage: 1 },
+    { id: 2, key: 'doing', stage: 2 },
+    { id: 3, key: 'done', stage: 3 }
+  ];
+  defaults.forEach(d => {
+    const col = state.columns.find(c => c.id === d.id || c.key === d.key);
+    if (col) {
+      col.locked = true;
+      col.key = d.key;
+      col.stage = d.stage;
+      col.id = d.id;
+    }
+  });
+  // Sort: locked stages 1→2→3 first, then custom columns
+  state.columns.sort((a, b) => {
+    const sa = a.locked ? (a.stage || 99) : 100 + (a.id || 0);
+    const sb = b.locked ? (b.stage || 99) : 100 + (b.id || 0);
+    return sa - sb;
+  });
+}
+
+function getColumnTitle(col) {
+  if (col.locked && col.key) {
+    return t('col_' + col.key);
+  }
+  return col.title || t('columnDefault');
+}
+
+function getColumnStage(col) {
+  if (col.locked && col.stage) return col.stage;
+  if (col.key === 'todo') return 1;
+  if (col.key === 'doing') return 2;
+  if (col.key === 'done') return 3;
+  return null;
 }
 
 // ---------- Theme & Mode ----------
@@ -120,7 +170,9 @@ function render() {
 
   state.columns.forEach(col => {
     const colEl = document.createElement('div');
-    colEl.className = 'column';
+    const stage = getColumnStage(col);
+    const colorClass = col.key ? ` column-${col.key}` : '';
+    colEl.className = 'column' + (col.locked ? ' column-locked' : '') + colorClass;
     colEl.dataset.columnId = col.id;
 
     const filteredCards = q
@@ -130,11 +182,25 @@ function render() {
         )
       : col.cards;
 
+    const title = getColumnTitle(col);
+    const titleHtml = col.locked
+      ? `<span class="column-title column-title-locked">${escapeHtml(title)}</span>`
+      : `<input class="column-title" value="${escapeHtml(title)}" data-column-id="${col.id}" />`;
+    const deleteBtn = col.locked
+      ? ''
+      : `<button class="btn-icon btn-delete-col" data-column-id="${col.id}" title="Delete">🗑️</button>`;
+    // Stage number (1,2,3) for main columns + card count
+    const stageBadge = stage
+      ? `<span class="column-stage" title="مرحله ${stage}">${stage}</span>`
+      : '';
+    const countBadge = `<span class="column-count">${filteredCards.length}</span>`;
+
     colEl.innerHTML = `
       <div class="column-header">
-        <input class="column-title" value="${escapeHtml(col.title)}" data-column-id="${col.id}" />
-        <span class="column-count">${filteredCards.length}</span>
-        <button class="btn-icon btn-delete-col" data-column-id="${col.id}" title="Delete">🗑️</button>
+        ${stageBadge}
+        ${titleHtml}
+        ${countBadge}
+        ${deleteBtn}
       </div>
       <div class="column-cards" data-column-id="${col.id}"></div>
       <div class="column-footer">
@@ -164,12 +230,12 @@ function render() {
     board.appendChild(colEl);
   });
 
-  // Events
-  board.querySelectorAll('.column-title').forEach(input => {
+  // Events – only editable (non-locked) titles
+  board.querySelectorAll('input.column-title').forEach(input => {
     input.addEventListener('change', e => {
       const id = +e.target.dataset.columnId;
       const col = state.columns.find(c => c.id === id);
-      if (col) {
+      if (col && !col.locked) {
         col.title = e.target.value.trim() || t('columnDefault');
         saveState();
       }
@@ -180,6 +246,8 @@ function render() {
     btn.addEventListener('click', e => {
       e.stopPropagation();
       const id = +btn.dataset.columnId;
+      const col = state.columns.find(c => c.id === id);
+      if (col && col.locked) return;
       if (confirm(t('confirmDeleteCol'))) {
         state.columns = state.columns.filter(c => c.id !== id);
         saveState();
@@ -776,10 +844,12 @@ function bindEvents() {
     const btn = document.getElementById('btn-settings');
     panel.classList.remove('hidden');
     btn.classList.add('active');
+    document.getElementById('app').classList.add('panel-open');
   });
   document.getElementById('btn-close-settings').addEventListener('click', () => {
     document.getElementById('settings-panel').classList.add('hidden');
     document.getElementById('btn-settings').classList.remove('active');
+    document.getElementById('app').classList.remove('panel-open');
   });
 
   document.getElementById('btn-search').addEventListener('click', () => {
