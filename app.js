@@ -1,4 +1,4 @@
-// ===== Kanban Parsa v6 - Main Logic =====
+// ===== Kanban Parsa v7 - Main Logic =====
 
 const STORAGE_KEY = 'kanban-parsa-v2-data'; // keep same key so previous data is preserved
 const SETTINGS_KEY = 'kanban-parsa-v2-settings';
@@ -6,7 +6,7 @@ const SETTINGS_KEY = 'kanban-parsa-v2-settings';
 let state = { columns: [], nextId: 1 };
 let settings = {
   lang: 'fa',
-  mode: 'system',      // light | dark | system
+  mode: 'light',       // light (day) | dark (night)
   theme: 'mono',       // mono | ocean | forest | sunset | lavender | slate
   calendar: 'jalali',
   customSounds: {}     // id -> { name, dataUrl }
@@ -126,18 +126,25 @@ function getColumnStage(col) {
 
 // ---------- Theme & Mode ----------
 function applyThemeAndMode() {
+  // Migrate old "system" setting to light
+  if (settings.mode === 'system') settings.mode = 'light';
+
   document.documentElement.setAttribute('data-theme', settings.theme);
+  document.documentElement.setAttribute('data-mode', settings.mode === 'dark' ? 'dark' : 'light');
 
-  let mode = settings.mode;
-  if (mode === 'system') {
-    mode = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  // Header day/night icon
+  const moon = document.querySelector('#btn-theme-toggle .theme-icon-moon');
+  const sun = document.querySelector('#btn-theme-toggle .theme-icon-sun');
+  if (moon && sun) {
+    if (settings.mode === 'dark') {
+      moon.classList.add('hidden');
+      sun.classList.remove('hidden');
+    } else {
+      sun.classList.add('hidden');
+      moon.classList.remove('hidden');
+    }
   }
-  document.documentElement.setAttribute('data-mode', mode);
 
-  // Update UI buttons
-  document.querySelectorAll('.mode-btn').forEach(b => {
-    b.classList.toggle('active', b.dataset.mode === settings.mode);
-  });
   document.querySelectorAll('.theme-swatch').forEach(b => {
     b.classList.toggle('active', b.dataset.theme === settings.theme);
   });
@@ -146,10 +153,14 @@ function applyThemeAndMode() {
   });
 }
 
+function toggleDayNight() {
+  settings.mode = settings.mode === 'dark' ? 'light' : 'dark';
+  saveSettings();
+  applyThemeAndMode();
+}
+
 function watchSystemTheme() {
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-    if (settings.mode === 'system') applyThemeAndMode();
-  });
+  // no-op: day/night is manual only now
 }
 
 // ---------- Render ----------
@@ -948,13 +959,7 @@ function bindEvents() {
     });
   });
 
-  document.querySelectorAll('.mode-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      settings.mode = btn.dataset.mode;
-      saveSettings();
-      applyThemeAndMode();
-    });
-  });
+  document.getElementById('btn-theme-toggle')?.addEventListener('click', toggleDayNight);
 
   document.querySelectorAll('.theme-swatch').forEach(btn => {
     btn.addEventListener('click', () => {

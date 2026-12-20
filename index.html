@@ -33,6 +33,15 @@
       </div>
 
       <div class="header-actions">
+        <!-- Day/Night toggle – frameless; left in FA (RTL), right in EN (LTR) -->
+        <button id="btn-theme-toggle" class="theme-toggle-btn" type="button" title="Day / Night" aria-label="Toggle theme">
+          <span class="theme-icon theme-icon-moon" aria-hidden="true">
+            <span class="moon"></span>
+            <span class="star star1"></span>
+            <span class="star star2"></span>
+          </span>
+          <span class="theme-icon theme-icon-sun hidden" aria-hidden="true"></span>
+        </button>
         <button id="btn-search" class="btn-icon" title="جستجو / Search">🔍</button>
         <button id="btn-add-column" class="btn-primary" data-i18n="addColumn">+ ستون جدید</button>
       </div>
@@ -62,22 +71,6 @@
           <div class="toggle-group">
             <button class="lang-btn active" data-lang="fa">فارسی</button>
             <button class="lang-btn" data-lang="en">English</button>
-          </div>
-        </div>
-
-        <!-- Theme Mode -->
-        <div class="setting-group">
-          <label data-i18n="themeMode">حالت نمایش</label>
-          <div class="toggle-group mode-toggle">
-            <button class="mode-btn" data-mode="light" title="Day / روز">
-              <span class="mode-icon mode-icon-day" aria-hidden="true"></span>
-              <span data-i18n="light">روز</span>
-            </button>
-            <button class="mode-btn" data-mode="dark" title="Night / شب">
-              <span class="mode-icon mode-icon-night" aria-hidden="true"></span>
-              <span data-i18n="dark">شب</span>
-            </button>
-            <button class="mode-btn active" data-mode="system" data-i18n="system">خودکار</button>
           </div>
         </div>
 
