@@ -501,6 +501,56 @@ body {
   grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
+.due-hint {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+.due-input {
+  width: 100%;
+}
+.remind-row {
+  display: flex;
+  align-items: flex-end;
+  padding-bottom: 4px;
+}
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  cursor: pointer;
+  color: var(--text);
+}
+.checkbox-label input {
+  width: 18px;
+  height: 18px;
+}
+.sound-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.sound-row select {
+  flex: 1;
+}
+.custom-sound-row {
+  margin-top: 8px;
+}
+.btn-small {
+  padding: 6px 10px;
+  font-size: 0.85rem;
+}
+.notif-status {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+.remind-badge {
+  font-size: 0.85rem;
+  margin-inline-start: 4px;
+}
 .modal-footer {
   display: flex;
   justify-content: flex-end;

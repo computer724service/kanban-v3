@@ -115,6 +115,14 @@
           </div>
         </div>
 
+        <!-- Notifications -->
+        <div class="setting-group">
+          <label data-i18n="notifications">اعلان‌ها و هشدار</label>
+          <p id="notif-status" class="notif-status" data-i18n="notifStatusUnknown">وضعیت مجوز اعلان مشخص نیست</p>
+          <button id="btn-request-notif" class="btn-secondary" data-i18n="enableNotif">فعال‌سازی اعلان سیستم</button>
+          <button id="btn-test-notif" class="btn-secondary" data-i18n="testNotif">تست اعلان + صدا</button>
+        </div>
+
         <!-- Data -->
         <div class="setting-group">
           <label data-i18n="data">داده</label>
@@ -152,7 +160,43 @@
             </div>
             <div>
               <label data-i18n="dueDate">تاریخ سررسید</label>
-              <input type="date" id="card-due" />
+              <!-- Gregorian native picker -->
+              <input type="date" id="card-due" class="due-input" />
+              <!-- Jalali text input (shown when calendar is jalali) -->
+              <input type="text" id="card-due-jalali" class="due-input hidden" placeholder="۱۴۰۳/۰۹/۳۰" dir="ltr" inputmode="numeric" />
+              <small id="due-hint" class="due-hint hidden">فرمت: سال/ماه/روز شمسی (مثال: ۱۴۰۳/۰۹/۳۰)</small>
+            </div>
+          </div>
+
+          <!-- Time + Reminder -->
+          <div class="form-row">
+            <div>
+              <label data-i18n="dueTime">ساعت یادآوری</label>
+              <input type="time" id="card-due-time" value="09:00" />
+            </div>
+            <div class="remind-row">
+              <label class="checkbox-label">
+                <input type="checkbox" id="card-remind" />
+                <span data-i18n="enableRemind">فعال کردن هشدار</span>
+              </label>
+            </div>
+          </div>
+
+          <div id="sound-section" class="setting-group">
+            <label data-i18n="notifSound">صدای هشدار</label>
+            <div class="sound-row">
+              <select id="card-sound">
+                <option value="chime1" data-i18n="sound1">زنگ ملایم ۱</option>
+                <option value="chime2" data-i18n="sound2">زنگ ملایم ۲</option>
+                <option value="chime3" data-i18n="sound3">زنگ کوتاه</option>
+                <option value="chime4" data-i18n="sound4">آلارم نرم</option>
+                <option value="chime5" data-i18n="sound5">نوتیفیکیشن کلاسیک</option>
+              </select>
+              <button type="button" id="btn-preview-sound" class="btn-icon" title="پیش‌نمایش">🔊</button>
+            </div>
+            <div class="custom-sound-row">
+              <input type="file" id="custom-sound-file" accept="audio/*" class="hidden" />
+              <button type="button" id="btn-add-custom-sound" class="btn-secondary btn-small" data-i18n="addCustomSound">+ صدای سفارشی از کامپیوتر</button>
             </div>
           </div>
 

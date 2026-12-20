@@ -8,7 +8,8 @@ let settings = {
   lang: 'fa',
   mode: 'system',      // light | dark | system
   theme: 'mono',       // mono | ocean | forest | sunset | lavender | slate
-  calendar: 'jalali'
+  calendar: 'jalali',
+  customSounds: {}     // id -> { name, dataUrl }
 };
 
 let editingCard = null; // { columnId, cardId }
@@ -16,6 +17,8 @@ let selectedLabels = [];
 let checklistItems = [];
 let dragData = null;
 let searchQuery = '';
+let notifiedKeys = new Set(); // avoid repeat alerts in same session
+let reminderTimer = null;
 
 // ---------- Persistence ----------
 function loadAll() {
@@ -206,13 +209,15 @@ function createCardElement(card, columnId) {
     : '';
 
   const dueText = card.due ? formatDate(card.due) : '';
+  const timeText = card.due && card.dueTime ? card.dueTime : '';
+  const remindBadge = card.remind ? '<span class="remind-badge" title="Reminder">🔔</span>' : '';
 
   el.innerHTML = `
     ${labelsHtml ? `<div class="card-labels">${labelsHtml}</div>` : ''}
-    <div class="card-title">${escapeHtml(card.title)}</div>
+    <div class="card-title">${escapeHtml(card.title)} ${remindBadge}</div>
     ${card.desc ? `<div class="card-desc">${escapeHtml(card.desc)}</div>` : ''}
     <div class="card-meta">
-      ${dueText ? `<span>📅 ${dueText}</span>` : ''}
+      ${dueText ? `<span>📅 ${dueText}${timeText ? ' ' + timeText : ''}</span>` : ''}
       ${checkHtml}
     </div>
   `;
@@ -260,8 +265,9 @@ function openCardModal(columnId, cardId = null) {
   const titleInput = document.getElementById('card-title');
   const descInput = document.getElementById('card-desc');
   const prioritySelect = document.getElementById('card-priority');
-  const dueInput = document.getElementById('card-due');
   const deleteBtn = document.getElementById('btn-delete-card');
+
+  let dueIso = '';
 
   if (cardId) {
     const col = state.columns.find(c => c.id === columnId);
@@ -272,21 +278,30 @@ function openCardModal(columnId, cardId = null) {
     titleInput.value = card.title;
     descInput.value = card.desc || '';
     prioritySelect.value = card.priority || 'medium';
-    dueInput.value = card.due || '';
+    dueIso = card.due || '';
+    document.getElementById('card-due-time').value = card.dueTime || '09:00';
+    document.getElementById('card-remind').checked = !!card.remind;
     selectedLabels = [...(card.labels || [])];
     checklistItems = (card.checklist || []).map(i => ({ ...i }));
     deleteBtn.classList.remove('hidden');
+    refreshSoundSelect();
+    document.getElementById('card-sound').value = card.sound || 'chime1';
   } else {
     titleEl.textContent = t('newCard');
     titleInput.value = '';
     descInput.value = '';
     prioritySelect.value = 'medium';
-    dueInput.value = '';
+    dueIso = '';
+    document.getElementById('card-due-time').value = '09:00';
+    document.getElementById('card-remind').checked = false;
     selectedLabels = [];
     checklistItems = [];
     deleteBtn.classList.add('hidden');
+    refreshSoundSelect();
+    document.getElementById('card-sound').value = 'chime1';
   }
 
+  setupDueInputs(dueIso);
   updateLabelChips();
   renderChecklist();
   modal.classList.remove('hidden');
@@ -342,7 +357,10 @@ function saveCard() {
 
   const desc = document.getElementById('card-desc').value.trim();
   const priority = document.getElementById('card-priority').value;
-  const due = document.getElementById('card-due').value;
+  const due = getDueValueFromInputs();
+  const dueTime = document.getElementById('card-due-time').value || '09:00';
+  const remind = document.getElementById('card-remind').checked;
+  const sound = document.getElementById('card-sound').value || 'chime1';
 
   // Sync checklist texts
   document.querySelectorAll('#checklist-container input[type="text"]').forEach(inp => {
@@ -360,6 +378,9 @@ function saveCard() {
       card.desc = desc;
       card.priority = priority;
       card.due = due;
+      card.dueTime = dueTime;
+      card.remind = remind;
+      card.sound = sound;
       card.labels = [...selectedLabels];
       card.checklist = checklistItems.filter(i => i.text.trim());
     }
@@ -370,6 +391,9 @@ function saveCard() {
       desc,
       priority,
       due,
+      dueTime,
+      remind,
+      sound,
       labels: [...selectedLabels],
       checklist: checklistItems.filter(i => i.text.trim())
     });
@@ -401,6 +425,77 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+// ---------- Jalali helpers (lightweight) ----------
+function toJalali(gy, gm, gd) {
+  const g_d_m = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+  let gy2 = (gm > 2) ? (gy + 1) : gy;
+  let days = 355666 + (365 * gy) + Math.floor((gy2 + 3) / 4) - Math.floor((gy2 + 99) / 100) + Math.floor((gy2 + 399) / 400) + gd + g_d_m[gm - 1];
+  let jy = -1595 + (33 * Math.floor(days / 12053));
+  days %= 12053;
+  jy += 4 * Math.floor(days / 1461);
+  days %= 1461;
+  if (days > 365) {
+    jy += Math.floor((days - 1) / 365);
+    days = (days - 1) % 365;
+  }
+  const jm = (days < 186) ? 1 + Math.floor(days / 31) : 7 + Math.floor((days - 186) / 30);
+  const jd = 1 + ((days < 186) ? (days % 31) : ((days - 186) % 30));
+  return { jy, jm, jd };
+}
+
+function toGregorian(jy, jm, jd) {
+  jy += 1595;
+  let days = -355668 + (365 * jy) + Math.floor(jy / 33) * 8 + Math.floor(((jy % 33) + 3) / 4) + jd + ((jm < 7) ? (jm - 1) * 31 : ((jm - 7) * 30 + 186));
+  let gy = 400 * Math.floor(days / 146097);
+  days %= 146097;
+  if (days > 36524) {
+    gy += 100 * Math.floor(--days / 36524);
+    days %= 36524;
+    if (days >= 365) days++;
+  }
+  gy += 4 * Math.floor(days / 1461);
+  days %= 1461;
+  if (days > 365) {
+    gy += Math.floor((days - 1) / 365);
+    days = (days - 1) % 365;
+  }
+  let gd = days + 1;
+  const sal_a = [0, 31, ((gy % 4 === 0 && gy % 100 !== 0) || (gy % 400 === 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  let gm = 0;
+  while (gm < 13 && gd > sal_a[gm]) {
+    gd -= sal_a[gm];
+    gm++;
+  }
+  return { gy, gm, gd };
+}
+
+function isoToJalaliStr(iso) {
+  if (!iso) return '';
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y) return '';
+  const { jy, jm, jd } = toJalali(y, m, d);
+  const pad = n => String(n).padStart(2, '0');
+  // Persian digits
+  const fa = s => String(s).replace(/\d/g, dig => '۰۱۲۳۴۵۶۷۸۹'[dig]);
+  return fa(`${jy}/${pad(jm)}/${pad(jd)}`);
+}
+
+function jalaliStrToIso(str) {
+  if (!str || !str.trim()) return '';
+  // Normalize Persian/Arabic digits to English
+  const en = str.trim()
+    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[-.]/g, '/');
+  const parts = en.split('/').map(p => parseInt(p, 10));
+  if (parts.length < 3 || parts.some(isNaN)) return '';
+  let [jy, jm, jd] = parts;
+  if (jm < 1 || jm > 12 || jd < 1 || jd > 31) return '';
+  const { gy, gm, gd } = toGregorian(jy, jm, jd);
+  const pad = n => String(n).padStart(2, '0');
+  return `${gy}-${pad(gm)}-${pad(gd)}`;
+}
+
 function formatDate(iso) {
   if (!iso) return '';
   try {
@@ -412,6 +507,32 @@ function formatDate(iso) {
   } catch {
     return iso;
   }
+}
+
+function setupDueInputs(isoValue) {
+  const dueGreg = document.getElementById('card-due');
+  const dueJalali = document.getElementById('card-due-jalali');
+  const dueHint = document.getElementById('due-hint');
+  const isJalali = settings.calendar === 'jalali';
+
+  if (isJalali) {
+    dueGreg.classList.add('hidden');
+    dueJalali.classList.remove('hidden');
+    dueHint.classList.remove('hidden');
+    dueJalali.value = isoToJalaliStr(isoValue || '');
+  } else {
+    dueGreg.classList.remove('hidden');
+    dueJalali.classList.add('hidden');
+    dueHint.classList.add('hidden');
+    dueGreg.value = isoValue || '';
+  }
+}
+
+function getDueValueFromInputs() {
+  if (settings.calendar === 'jalali') {
+    return jalaliStrToIso(document.getElementById('card-due-jalali').value);
+  }
+  return document.getElementById('card-due').value;
 }
 
 function showToast(msg) {
@@ -469,6 +590,182 @@ function resetData() {
   initDefaultBoard();
   render();
   showToast(t('toastReset'));
+}
+
+// ---------- Sounds (Web Audio – 5 pleasant built-in chimes) ----------
+function playChime(id) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const now = ctx.currentTime;
+
+    const tones = {
+      chime1: [{ f: 523.25, d: 0.15 }, { f: 659.25, d: 0.15 }, { f: 783.99, d: 0.35 }],
+      chime2: [{ f: 392.00, d: 0.12 }, { f: 523.25, d: 0.12 }, { f: 659.25, d: 0.30 }],
+      chime3: [{ f: 880.00, d: 0.08 }, { f: 1046.5, d: 0.20 }],
+      chime4: [{ f: 349.23, d: 0.20 }, { f: 440.00, d: 0.20 }, { f: 523.25, d: 0.40 }],
+      chime5: [{ f: 587.33, d: 0.10 }, { f: 740.00, d: 0.10 }, { f: 880.00, d: 0.25 }]
+    };
+
+    // Custom sound from settings
+    if (settings.customSounds && settings.customSounds[id]) {
+      const audio = new Audio(settings.customSounds[id].dataUrl);
+      audio.volume = 0.7;
+      audio.play().catch(() => {});
+      return;
+    }
+
+    const seq = tones[id] || tones.chime1;
+    let t = now;
+    seq.forEach(note => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = note.f;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.35, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + note.d);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + note.d + 0.05);
+      t += note.d * 0.85;
+    });
+  } catch (e) {
+    console.warn('Sound play failed', e);
+  }
+}
+
+// ---------- Notifications ----------
+function updateNotifStatusUI() {
+  const el = document.getElementById('notif-status');
+  if (!el || !('Notification' in window)) {
+    if (el) el.textContent = 'Notifications not supported';
+    return;
+  }
+  const p = Notification.permission;
+  if (p === 'granted') el.textContent = t('notifGranted');
+  else if (p === 'denied') el.textContent = t('notifDenied');
+  else el.textContent = t('notifDefault');
+}
+
+async function requestNotificationPermission() {
+  if (!('Notification' in window)) {
+    alert('مرورگر شما از اعلان پشتیبانی نمی‌کند');
+    return;
+  }
+  const result = await Notification.requestPermission();
+  updateNotifStatusUI();
+  if (result === 'granted') {
+    showToast(t('notifGranted'));
+  }
+}
+
+function showSystemNotification(title, body, soundId) {
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try {
+      const n = new Notification(title, {
+        body: body || '',
+        icon: './icon-192.png',
+        badge: './icon-192.png',
+        tag: 'kanban-parsa-remind',
+        requireInteraction: true
+      });
+      n.onclick = () => {
+        window.focus();
+        n.close();
+      };
+    } catch (e) {
+      console.warn(e);
+    }
+  }
+  if (soundId) playChime(soundId);
+  showToast(title);
+}
+
+function testNotification() {
+  showSystemNotification(
+    t('appName'),
+    t('toastRemind') || 'Test reminder',
+    document.getElementById('card-sound')?.value || 'chime1'
+  );
+}
+
+// ---------- Reminder engine ----------
+function cardDueTimestamp(card) {
+  if (!card.due) return null;
+  const time = card.dueTime || '09:00';
+  const [hh, mm] = time.split(':').map(Number);
+  const d = new Date(card.due + 'T00:00:00');
+  d.setHours(hh || 0, mm || 0, 0, 0);
+  return d.getTime();
+}
+
+function checkReminders() {
+  const now = Date.now();
+  state.columns.forEach(col => {
+    col.cards.forEach(card => {
+      if (!card.remind || !card.due) return;
+      const ts = cardDueTimestamp(card);
+      if (!ts) return;
+      // Fire if due time has passed but not more than 2 hours ago (avoid old spam)
+      if (now >= ts && now - ts < 2 * 60 * 60 * 1000) {
+        const key = `${card.id}-${card.due}-${card.dueTime || '09:00'}`;
+        if (notifiedKeys.has(key)) return;
+        notifiedKeys.add(key);
+        showSystemNotification(
+          card.title,
+          t('toastRemind'),
+          card.sound || 'chime1'
+        );
+      }
+    });
+  });
+}
+
+function startReminderLoop() {
+  if (reminderTimer) clearInterval(reminderTimer);
+  checkReminders();
+  reminderTimer = setInterval(checkReminders, 30000); // every 30s
+}
+
+function refreshSoundSelect() {
+  const sel = document.getElementById('card-sound');
+  if (!sel) return;
+  // Keep built-in options, append custom
+  const builtins = ['chime1', 'chime2', 'chime3', 'chime4', 'chime5'];
+  // Remove previous custom options
+  [...sel.options].forEach(opt => {
+    if (!builtins.includes(opt.value)) opt.remove();
+  });
+  Object.entries(settings.customSounds || {}).forEach(([id, info]) => {
+    const opt = document.createElement('option');
+    opt.value = id;
+    opt.textContent = info.name || id;
+    sel.appendChild(opt);
+  });
+}
+
+function handleCustomSoundUpload(file) {
+  if (!file || !file.type.startsWith('audio/')) {
+    alert('لطفاً یک فایل صوتی انتخاب کنید');
+    return;
+  }
+  if (file.size > 400 * 1024) {
+    alert('حجم فایل باید کمتر از ۴۰۰ کیلوبایت باشد');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const id = 'custom_' + Date.now();
+    settings.customSounds = settings.customSounds || {};
+    settings.customSounds[id] = { name: file.name.replace(/\.[^.]+$/, ''), dataUrl: reader.result };
+    saveSettings();
+    refreshSoundSelect();
+    document.getElementById('card-sound').value = id;
+    showToast('صدای سفارشی اضافه شد');
+    playChime(id);
+  };
+  reader.readAsDataURL(file);
 }
 
 // ---------- Events ----------
@@ -573,6 +870,20 @@ function bindEvents() {
     if (e.target.files[0]) importData(e.target.files[0]);
   });
   document.getElementById('btn-reset').addEventListener('click', resetData);
+
+  // Notifications
+  document.getElementById('btn-request-notif')?.addEventListener('click', requestNotificationPermission);
+  document.getElementById('btn-test-notif')?.addEventListener('click', testNotification);
+  document.getElementById('btn-preview-sound')?.addEventListener('click', () => {
+    playChime(document.getElementById('card-sound').value || 'chime1');
+  });
+  document.getElementById('btn-add-custom-sound')?.addEventListener('click', () => {
+    document.getElementById('custom-sound-file').click();
+  });
+  document.getElementById('custom-sound-file')?.addEventListener('change', e => {
+    if (e.target.files[0]) handleCustomSoundUpload(e.target.files[0]);
+    e.target.value = '';
+  });
 }
 
 // ---------- Init ----------
@@ -583,6 +894,9 @@ function init() {
   watchSystemTheme();
   bindEvents();
   render();
+  updateNotifStatusUI();
+  refreshSoundSelect();
+  startReminderLoop();
 
   // Service Worker
   if ('serviceWorker' in navigator) {
