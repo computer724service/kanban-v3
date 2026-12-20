@@ -1,4 +1,4 @@
-// ===== Kanban Parsa v5 - Main Logic =====
+// ===== Kanban Parsa v6 - Main Logic =====
 
 const STORAGE_KEY = 'kanban-parsa-v2-data'; // keep same key so previous data is preserved
 const SETTINGS_KEY = 'kanban-parsa-v2-settings';
@@ -537,24 +537,45 @@ function toGregorian(jy, jm, jd) {
   return { gy, gm, gd };
 }
 
+function toFaDigits(s) {
+  return String(s).replace(/\d/g, dig => '۰۱۲۳۴۵۶۷۸۹'[dig]);
+}
+function toEnDigits(s) {
+  return String(s)
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+}
+
 function isoToJalaliStr(iso) {
   if (!iso) return '';
   const [y, m, d] = iso.split('-').map(Number);
   if (!y) return '';
   const { jy, jm, jd } = toJalali(y, m, d);
   const pad = n => String(n).padStart(2, '0');
-  // Persian digits
-  const fa = s => String(s).replace(/\d/g, dig => '۰۱۲۳۴۵۶۷۸۹'[dig]);
-  return fa(`${jy}/${pad(jm)}/${pad(jd)}`);
+  return toFaDigits(`${jy}/${pad(jm)}/${pad(jd)}`);
+}
+
+/** Auto-format raw digits to YYYY/MM/DD (Jalali). Accepts 14050713 → ۱۴۰۵/۰۷/۱۳ */
+function formatJalaliTyping(raw) {
+  let digits = toEnDigits(raw).replace(/\D/g, '').slice(0, 8);
+  let out = '';
+  if (digits.length <= 4) {
+    out = digits;
+  } else if (digits.length <= 6) {
+    out = digits.slice(0, 4) + '/' + digits.slice(4);
+  } else {
+    out = digits.slice(0, 4) + '/' + digits.slice(4, 6) + '/' + digits.slice(6);
+  }
+  return toFaDigits(out);
 }
 
 function jalaliStrToIso(str) {
   if (!str || !str.trim()) return '';
-  // Normalize Persian/Arabic digits to English
-  const en = str.trim()
-    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
-    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
-    .replace(/[-.]/g, '/');
+  let en = toEnDigits(str.trim()).replace(/[-.]/g, '/');
+  // Support continuous digits: 14050713
+  if (!en.includes('/') && /^\d{8}$/.test(en)) {
+    en = en.slice(0, 4) + '/' + en.slice(4, 6) + '/' + en.slice(6);
+  }
   const parts = en.split('/').map(p => parseInt(p, 10));
   if (parts.length < 3 || parts.some(isNaN)) return '';
   let [jy, jm, jd] = parts;
@@ -588,6 +609,9 @@ function setupDueInputs(isoValue) {
     dueJalali.classList.remove('hidden');
     dueHint.classList.remove('hidden');
     dueJalali.value = isoToJalaliStr(isoValue || '');
+    dueHint.textContent = settings.lang === 'fa'
+      ? 'فقط عدد بنویسید — اسلش خودکار می‌آید (مثال: ۱۴۰۵۰۷۱۳)'
+      : 'Type digits only — slashes appear automatically (e.g. 14050713)';
   } else {
     dueGreg.classList.remove('hidden');
     dueJalali.classList.add('hidden');
@@ -601,6 +625,22 @@ function getDueValueFromInputs() {
     return jalaliStrToIso(document.getElementById('card-due-jalali').value);
   }
   return document.getElementById('card-due').value;
+}
+
+function bindJalaliDateInput() {
+  const dueJalali = document.getElementById('card-due-jalali');
+  if (!dueJalali || dueJalali.dataset.bound) return;
+  dueJalali.dataset.bound = '1';
+  dueJalali.addEventListener('input', e => {
+    const formatted = formatJalaliTyping(e.target.value);
+    e.target.value = formatted;
+  });
+  // Allow paste of continuous digits
+  dueJalali.addEventListener('paste', e => {
+    e.preventDefault();
+    const text = (e.clipboardData || window.clipboardData).getData('text');
+    e.target.value = formatJalaliTyping(text);
+  });
 }
 
 function showToast(msg) {
@@ -963,6 +1003,7 @@ function init() {
   applyThemeAndMode();
   watchSystemTheme();
   bindEvents();
+  bindJalaliDateInput();
   render();
   updateNotifStatusUI();
   refreshSoundSelect();

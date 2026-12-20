@@ -765,6 +765,44 @@ html[data-mode="dark"] .column-done { background: #052e16; border-top-color: #4a
   font-weight: 600;
 }
 
+.mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.mode-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  display: inline-block;
+  position: relative;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 1px rgba(0,0,0,0.08);
+}
+/* Yellow sun */
+.mode-icon-day::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: #facc15;
+  box-shadow: 0 0 0 2px #fde047;
+}
+/* Half-moon (watermelon-slice style crescent) – black on white */
+.mode-icon-night::before {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  top: 3px;
+  left: 3px;
+  border-radius: 50%;
+  background: #0f172a;
+  box-shadow: 5px -2px 0 0 #fff; /* carve the crescent */
+}
+
 .theme-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

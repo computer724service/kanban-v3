@@ -68,9 +68,15 @@
         <!-- Theme Mode -->
         <div class="setting-group">
           <label data-i18n="themeMode">حالت نمایش</label>
-          <div class="toggle-group">
-            <button class="mode-btn" data-mode="light" data-i18n="light">روز</button>
-            <button class="mode-btn" data-mode="dark" data-i18n="dark">شب</button>
+          <div class="toggle-group mode-toggle">
+            <button class="mode-btn" data-mode="light" title="Day / روز">
+              <span class="mode-icon mode-icon-day" aria-hidden="true"></span>
+              <span data-i18n="light">روز</span>
+            </button>
+            <button class="mode-btn" data-mode="dark" title="Night / شب">
+              <span class="mode-icon mode-icon-night" aria-hidden="true"></span>
+              <span data-i18n="dark">شب</span>
+            </button>
             <button class="mode-btn active" data-mode="system" data-i18n="system">خودکار</button>
           </div>
         </div>
@@ -163,8 +169,8 @@
               <!-- Gregorian native picker -->
               <input type="date" id="card-due" class="due-input" />
               <!-- Jalali text input (shown when calendar is jalali) -->
-              <input type="text" id="card-due-jalali" class="due-input hidden" placeholder="۱۴۰۳/۰۹/۳۰" dir="ltr" inputmode="numeric" />
-              <small id="due-hint" class="due-hint hidden">فرمت: سال/ماه/روز شمسی (مثال: ۱۴۰۳/۰۹/۳۰)</small>
+              <input type="text" id="card-due-jalali" class="due-input hidden" placeholder="۱۴۰۵۰۷۱۳ یا ۱۴۰۵/۰۷/۱۳" dir="ltr" inputmode="numeric" autocomplete="off" />
+              <small id="due-hint" class="due-hint hidden">فقط عدد بنویسید — اسلش خودکار می‌آید (مثال: ۱۴۰۵۰۷۱۳)</small>
             </div>
           </div>
 
