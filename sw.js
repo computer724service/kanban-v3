@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kanban-parsa-v2-1';
+const CACHE_NAME = 'kanban-v8';
 const ASSETS = [
   './',
   './index.html',

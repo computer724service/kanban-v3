@@ -1,6 +1,6 @@
 {
-  "name": "Kanban Parsa",
-  "short_name": "Kanban Parsa",
+  "name": "Kanban",
+  "short_name": "Kanban",
   "description": "Simple & Powerful Kanban Board - مدیریت کارها به سبک کانبان",
   "start_url": "./index.html",
   "display": "standalone",

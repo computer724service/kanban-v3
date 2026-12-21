@@ -1,7 +1,7 @@
 // ===== Internationalization =====
 const i18n = {
   fa: {
-    appName: 'کانبان پارسا',
+    appName: 'کانبان',
     addColumn: '+ ستون جدید',
     settings: 'تنظیمات',
     language: 'زبان',
@@ -70,7 +70,7 @@ const i18n = {
     col_done: 'انجام شده'
   },
   en: {
-    appName: 'Kanban Parsa',
+    appName: 'Kanban',
     addColumn: '+ New Column',
     settings: 'Settings',
     language: 'Language',

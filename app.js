@@ -1,4 +1,4 @@
-// ===== Kanban Parsa v7 - Main Logic =====
+// ===== Kanban v8 - Main Logic =====
 
 const STORAGE_KEY = 'kanban-parsa-v2-data'; // keep same key so previous data is preserved
 const SETTINGS_KEY = 'kanban-parsa-v2-settings';
@@ -677,7 +677,7 @@ function exportData() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `kanban-parsa-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `kanban-backup-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(url);
   showToast(t('toastExported'));
@@ -786,7 +786,7 @@ function showSystemNotification(title, body, soundId) {
         body: body || '',
         icon: './icon-192.png',
         badge: './icon-192.png',
-        tag: 'kanban-parsa-remind',
+        tag: 'kanban-remind',
         requireInteraction: true
       });
       n.onclick = () => {

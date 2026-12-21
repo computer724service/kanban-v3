@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0f172a" />
-  <meta name="description" content="Kanban Parsa - مدیریت کارها به سبک کانبان | Simple & Powerful Kanban" />
+  <meta name="description" content="Kanban - مدیریت کارها به سبک کانبان | Simple & Powerful Kanban" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Kanban Parsa" />
+  <meta name="apple-mobile-web-app-title" content="Kanban" />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <title>Kanban Parsa</title>
+  <title>Kanban</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -27,21 +27,12 @@
 
       <div class="header-center">
         <h1 class="logo">
-          <span class="logo-mark">▣</span>
-          <span class="logo-text" data-i18n="appName">Kanban Parsa</span>
+          <img class="logo-mark" src="icon.svg" alt="" />
+          <span class="logo-text" data-i18n="appName">Kanban</span>
         </h1>
       </div>
 
       <div class="header-actions">
-        <!-- Day/Night toggle – frameless; left in FA (RTL), right in EN (LTR) -->
-        <button id="btn-theme-toggle" class="theme-toggle-btn" type="button" title="Day / Night" aria-label="Toggle theme">
-          <span class="theme-icon theme-icon-moon" aria-hidden="true">
-            <span class="moon"></span>
-            <span class="star star1"></span>
-            <span class="star star2"></span>
-          </span>
-          <span class="theme-icon theme-icon-sun hidden" aria-hidden="true"></span>
-        </button>
         <button id="btn-search" class="btn-icon" title="جستجو / Search">🔍</button>
         <button id="btn-add-column" class="btn-primary" data-i18n="addColumn">+ ستون جدید</button>
       </div>
@@ -65,6 +56,19 @@
         <button id="btn-close-settings" class="btn-icon">✕</button>
       </div>
       <div class="side-panel-body">
+        <!-- Day/Night -->
+        <div class="mode-row">
+          <span data-i18n="themeMode">حالت نمایش</span>
+          <button id="btn-theme-toggle" class="theme-toggle-btn" type="button" title="Day / Night" aria-label="Toggle theme">
+            <span class="theme-icon theme-icon-moon" aria-hidden="true">
+              <svg class="moon" viewBox="0 0 24 24"><path transform="rotate(-30 12 12)" d="M12 2A10 10 0 0 1 12 22A8 10 0 0 0 12 2Z"/></svg>
+              <span class="star star1"></span>
+              <span class="star star2"></span>
+            </span>
+            <span class="theme-icon theme-icon-sun hidden" aria-hidden="true"></span>
+          </button>
+        </div>
+
         <!-- Language -->
         <div class="setting-group">
           <label data-i18n="language">زبان / Language</label>

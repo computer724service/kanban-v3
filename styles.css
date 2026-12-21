@@ -1,4 +1,4 @@
-/* ===== Kanban Parsa - Enhanced Styles ===== */
+/* ===== Kanban - Enhanced Styles ===== */
 :root {
   /* Mono (Black & White) - default */
   --bg: #f8fafc;
@@ -144,8 +144,8 @@ body {
 }
 
 .logo-mark {
-  font-size: 1.3rem;
-  color: var(--primary);
+  width: 28px;
+  height: 28px;
 }
 
 .header-center {
@@ -192,14 +192,10 @@ body {
 /* Moon crescent + 2 stars (shown while app is in Day mode) */
 .theme-icon-moon .moon {
   position: absolute;
-  width: 16px;
-  height: 16px;
-  top: 6px;
-  left: 3px;
-  border-radius: 50%;
-  background: #0f172a;
-  /* carve crescent with a circle of header background color */
-  box-shadow: 5px -2px 0 0 var(--bg-card);
+  inset: 0;
+  width: 26px;
+  height: 26px;
+  fill: #0f172a;
 }
 .theme-icon-moon .star {
   position: absolute;
@@ -961,4 +957,12 @@ html[data-mode="dark"] .column-done { background: #052e16; border-top-color: #4a
   .header { padding: 10px 12px; }
   .logo-text { font-size: 1rem; }
   .btn-primary { padding: 7px 10px; font-size: 0.85rem; }
+}
+
+.mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  font-weight: 600;
 }
