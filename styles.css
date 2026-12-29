@@ -165,7 +165,6 @@ body {
   background: transparent !important;
   border: none !important;
   box-shadow: none !important;
-  outline: none;
   padding: 4px;
   margin: 0;
   cursor: pointer;
@@ -175,12 +174,19 @@ body {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  border-radius: 0;
+  border-radius: 50%;
 }
-.theme-toggle-btn:hover,
-.theme-toggle-btn:focus {
+.theme-toggle-btn:hover {
   background: transparent !important;
   border: none !important;
+}
+/* Visible keyboard focus ring (replaces the old outline:none) */
+.theme-toggle-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  background: transparent !important;
+}
+.theme-toggle-btn:focus:not(:focus-visible) {
   outline: none;
 }
 .theme-icon {
@@ -966,3 +972,61 @@ html[data-mode="dark"] .column-done { background: #052e16; border-top-color: #4a
   margin-bottom: 16px;
   font-weight: 600;
 }
+
+
+/* ===== v9 additions ===== */
+/* Keyboard focus rings */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.14);
+}
+
+/* Default notification sound select inside the settings panel */
+.setting-group .sound-row select {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.9rem;
+  font-family: inherit;
+}
+
+.app-version {
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  margin: 8px 0 4px;
+}
+
+/* Keep the card readable while it is focused by keyboard */
+.card[role="button"] { cursor: grab; }
+
+
+/* ===== v10 cloud account ===== */
+.cloud-account-group { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
+.cloud-status { font-size: .82rem; line-height: 1.7; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface, var(--bg)); color: var(--text-muted); margin: 8px 0 12px; }
+.cloud-status[data-state="success"] { color: #15803d; background: rgba(22,163,74,.09); }
+.cloud-status[data-state="warning"] { color: #b45309; background: rgba(245,158,11,.10); }
+.cloud-status[data-state="error"] { color: #dc2626; background: rgba(220,38,38,.08); }
+.cloud-account-group input { display:block; width:100%; box-sizing:border-box; margin:8px 0; padding:10px 12px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg); color:var(--text); font:inherit; }
+.cloud-google-btn { width:100%; }
+.cloud-auth-actions { display:flex; gap:8px; margin-top:8px; }
+.cloud-auth-actions button { flex:1; }
+.cloud-divider { display:flex; align-items:center; gap:10px; color:var(--text-muted); font-size:.78rem; margin:12px 0; }
+.cloud-divider::before,.cloud-divider::after { content:""; height:1px; background:var(--border); flex:1; }
+.cloud-user { font-size:.85rem; overflow-wrap:anywhere; margin:8px 0; }
+.cloud-help { display:block; color:var(--text-muted); font-size:.75rem; line-height:1.8; margin-top:10px; }
+.cloud-account-group button:disabled { opacity:.55; cursor:not-allowed; }

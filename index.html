@@ -2,10 +2,11 @@
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#0f172a" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
   <meta name="description" content="Kanban - مدیریت کارها به سبک کانبان | Simple & Powerful Kanban" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Kanban" />
   <link rel="manifest" href="manifest.json" />
@@ -19,7 +20,7 @@
     <!-- Header -->
     <header class="header">
       <!-- Hamburger / Settings button – positioned on the start side (right in RTL/fa, left in LTR/en) -->
-      <button id="btn-settings" class="hamburger-btn" title="تنظیمات / Settings" aria-label="Menu">
+      <button id="btn-settings" class="hamburger-btn" type="button" title="تنظیمات / Settings" aria-label="تنظیمات" data-i18n-aria-label="settings" aria-controls="settings-panel" aria-expanded="false">
         <span></span>
         <span></span>
         <span></span>
@@ -33,33 +34,33 @@
       </div>
 
       <div class="header-actions">
-        <button id="btn-search" class="btn-icon" title="جستجو / Search">🔍</button>
-        <button id="btn-add-column" class="btn-primary" data-i18n="addColumn">+ ستون جدید</button>
+        <button id="btn-search" class="btn-icon" type="button" title="جستجو / Search" aria-label="جستجو" data-i18n-aria-label="search" aria-controls="search-bar" aria-expanded="false">🔍</button>
+        <button id="btn-add-column" class="btn-primary" type="button" data-i18n="addColumn">+ ستون جدید</button>
       </div>
     </header>
 
     <!-- Search bar (hidden by default) -->
-    <div id="search-bar" class="search-bar hidden">
-      <input type="text" id="search-input" placeholder="جستجو در کارت‌ها..." data-i18n-placeholder="searchPlaceholder" />
-      <button id="btn-close-search" class="btn-icon">✕</button>
+    <div id="search-bar" class="search-bar hidden" role="search">
+      <input type="text" id="search-input" placeholder="جستجو در کارت‌ها..." data-i18n-placeholder="searchPlaceholder" aria-label="جستجو در کارت‌ها" data-i18n-aria-label="searchPlaceholder" />
+      <button id="btn-close-search" class="btn-icon" type="button" aria-label="بستن جستجو" data-i18n-aria-label="closeSearch">✕</button>
     </div>
 
     <!-- Board -->
-    <main id="board" class="board">
+    <main id="board" class="board" aria-label="تخته کانبان" data-i18n-aria-label="boardAria">
       <!-- columns render here -->
     </main>
 
     <!-- Settings Panel -->
-    <div id="settings-panel" class="side-panel hidden">
+    <div id="settings-panel" class="side-panel hidden" role="dialog" aria-label="تنظیمات" data-i18n-aria-label="settings" tabindex="-1">
       <div class="side-panel-header">
         <h2 data-i18n="settings">تنظیمات</h2>
-        <button id="btn-close-settings" class="btn-icon">✕</button>
+        <button id="btn-close-settings" class="btn-icon" type="button" aria-label="بستن تنظیمات" data-i18n-aria-label="closeSettings">✕</button>
       </div>
       <div class="side-panel-body">
         <!-- Day/Night -->
         <div class="mode-row">
           <span data-i18n="themeMode">حالت نمایش</span>
-          <button id="btn-theme-toggle" class="theme-toggle-btn" type="button" title="Day / Night" aria-label="Toggle theme">
+          <button id="btn-theme-toggle" class="theme-toggle-btn" type="button" title="روز / شب" data-i18n-title="toggleThemeTitle" aria-label="تغییر حالت روز و شب" data-i18n-aria-label="toggleTheme">
             <span class="theme-icon theme-icon-moon" aria-hidden="true">
               <svg class="moon" viewBox="0 0 24 24"><path transform="rotate(-30 12 12)" d="M12 2A10 10 0 0 1 12 22A8 10 0 0 0 12 2Z"/></svg>
               <span class="star star1"></span>
@@ -73,8 +74,8 @@
         <div class="setting-group">
           <label data-i18n="language">زبان / Language</label>
           <div class="toggle-group">
-            <button class="lang-btn active" data-lang="fa">فارسی</button>
-            <button class="lang-btn" data-lang="en">English</button>
+            <button type="button" class="lang-btn active" data-lang="fa" aria-pressed="true">فارسی</button>
+            <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">English</button>
           </div>
         </div>
 
@@ -82,28 +83,28 @@
         <div class="setting-group">
           <label data-i18n="colorTheme">تم رنگی</label>
           <div class="theme-grid">
-            <button class="theme-swatch active" data-theme="mono" title="سیاه و سفید">
-              <span class="swatch-preview mono"></span>
+            <button type="button" class="theme-swatch active" data-theme="mono" aria-pressed="true" title="سیاه و سفید" data-i18n-title="themeMono">
+              <span class="swatch-preview mono" aria-hidden="true"></span>
               <span>Mono</span>
             </button>
-            <button class="theme-swatch" data-theme="ocean" title="اقیانوسی">
-              <span class="swatch-preview ocean"></span>
+            <button type="button" class="theme-swatch" data-theme="ocean" aria-pressed="false" title="اقیانوسی" data-i18n-title="themeOcean">
+              <span class="swatch-preview ocean" aria-hidden="true"></span>
               <span>Ocean</span>
             </button>
-            <button class="theme-swatch" data-theme="forest" title="طبیعت">
-              <span class="swatch-preview forest"></span>
+            <button type="button" class="theme-swatch" data-theme="forest" aria-pressed="false" title="طبیعت" data-i18n-title="themeForest">
+              <span class="swatch-preview forest" aria-hidden="true"></span>
               <span>Forest</span>
             </button>
-            <button class="theme-swatch" data-theme="sunset" title="غروب">
-              <span class="swatch-preview sunset"></span>
+            <button type="button" class="theme-swatch" data-theme="sunset" aria-pressed="false" title="غروب" data-i18n-title="themeSunset">
+              <span class="swatch-preview sunset" aria-hidden="true"></span>
               <span>Sunset</span>
             </button>
-            <button class="theme-swatch" data-theme="lavender" title="پاستلی">
-              <span class="swatch-preview lavender"></span>
+            <button type="button" class="theme-swatch" data-theme="lavender" aria-pressed="false" title="پاستلی" data-i18n-title="themeLavender">
+              <span class="swatch-preview lavender" aria-hidden="true"></span>
               <span>Lavender</span>
             </button>
-            <button class="theme-swatch" data-theme="slate" title="حرفه‌ای">
-              <span class="swatch-preview slate"></span>
+            <button type="button" class="theme-swatch" data-theme="slate" aria-pressed="false" title="حرفه‌ای" data-i18n-title="themeSlate">
+              <span class="swatch-preview slate" aria-hidden="true"></span>
               <span>Slate</span>
             </button>
           </div>
@@ -113,47 +114,85 @@
         <div class="setting-group">
           <label data-i18n="calendar">تقویم</label>
           <div class="toggle-group">
-            <button class="cal-btn active" data-cal="jalali" data-i18n="jalali">شمسی</button>
-            <button class="cal-btn" data-cal="gregorian" data-i18n="gregorian">میلادی</button>
+            <button type="button" class="cal-btn active" data-cal="jalali" data-i18n="jalali" aria-pressed="true">شمسی</button>
+            <button type="button" class="cal-btn" data-cal="gregorian" data-i18n="gregorian" aria-pressed="false">میلادی</button>
           </div>
         </div>
 
         <!-- Notifications -->
         <div class="setting-group">
           <label data-i18n="notifications">اعلان‌ها و هشدار</label>
-          <p id="notif-status" class="notif-status" data-i18n="notifStatusUnknown">وضعیت مجوز اعلان مشخص نیست</p>
-          <button id="btn-request-notif" class="btn-secondary" data-i18n="enableNotif">فعال‌سازی اعلان سیستم</button>
-          <button id="btn-test-notif" class="btn-secondary" data-i18n="testNotif">تست اعلان + صدا</button>
+          <p id="notif-status" class="notif-status" role="status" aria-live="polite">وضعیت مجوز اعلان مشخص نیست</p>
+          <button type="button" id="btn-request-notif" class="btn-secondary" data-i18n="enableNotif">فعال‌سازی اعلان سیستم</button>
+          <button type="button" id="btn-test-notif" class="btn-secondary" data-i18n="testNotif">تست اعلان + صدا</button>
+        </div>
+
+        <!-- Default notification sound -->
+        <div class="setting-group">
+          <label for="settings-sound" data-i18n="defaultNotifSound">صدای پیش‌فرض اعلان‌ها</label>
+          <div class="sound-row">
+            <select id="settings-sound" aria-label="صدای پیش‌فرض اعلان‌ها" data-i18n-aria-label="defaultNotifSound">
+              <option value="chime1" data-i18n="sound1">زنگ ملایم ۱</option>
+              <option value="chime2" data-i18n="sound2">زنگ ملایم ۲</option>
+              <option value="chime3" data-i18n="sound3">زنگ کوتاه</option>
+              <option value="chime4" data-i18n="sound4">آلارم نرم</option>
+              <option value="chime5" data-i18n="sound5">نوتیفیکیشن کلاسیک</option>
+            </select>
+            <button type="button" id="btn-preview-settings-sound" class="btn-icon" title="پخش" data-i18n-title="previewSound" aria-label="پخش صدا" data-i18n-aria-label="previewSound">🔊</button>
+          </div>
+        </div>
+
+        <!-- Cloud account and synchronization -->
+        <div class="setting-group cloud-account-group">
+          <label>حساب کاربری و همگام‌سازی ابری</label>
+          <p id="cloud-status" class="cloud-status" role="status" aria-live="polite">برای همگام‌سازی، وارد حساب خود شوید.</p>
+          <div id="cloud-auth-form">
+            <button type="button" id="cloud-google" class="btn-secondary cloud-google-btn">ورود با Google / Gmail</button>
+            <div class="cloud-divider"><span>یا با ایمیل</span></div>
+            <input id="cloud-email" type="email" autocomplete="email" placeholder="آدرس ایمیل" aria-label="آدرس ایمیل" />
+            <input id="cloud-password" type="password" autocomplete="current-password" placeholder="رمز عبور (حداقل ۶ کاراکتر)" aria-label="رمز عبور" />
+            <div class="cloud-auth-actions">
+              <button type="button" id="cloud-email-login" class="btn-secondary">ورود</button>
+              <button type="button" id="cloud-register" class="btn-primary">ساخت حساب</button>
+            </div>
+          </div>
+          <div id="cloud-account-actions" class="hidden">
+            <p id="cloud-user" class="cloud-user"></p>
+            <button type="button" id="cloud-signout" class="btn-secondary">خروج از حساب</button>
+          </div>
+          <small class="cloud-help">اطلاعات تخته پس از ورود، بین دستگاه‌های متصل به همین حساب همگام می‌شود. تنظیمات ظاهری و فایل‌های صوتی فعلاً روی هر دستگاه جداگانه نگهداری می‌شوند.</small>
         </div>
 
         <!-- Data -->
         <div class="setting-group">
           <label data-i18n="data">داده</label>
-          <button id="btn-export" class="btn-secondary" data-i18n="export">خروجی گرفتن (JSON)</button>
-          <button id="btn-import" class="btn-secondary" data-i18n="import">وارد کردن</button>
-          <input type="file" id="import-file" accept=".json" class="hidden" />
-          <button id="btn-reset" class="btn-danger-outline" data-i18n="reset">پاک کردن همه داده‌ها</button>
+          <button type="button" id="btn-export" class="btn-secondary" data-i18n="export">خروجی گرفتن (JSON)</button>
+          <button type="button" id="btn-import" class="btn-secondary" data-i18n="import">وارد کردن</button>
+          <input type="file" id="import-file" accept=".json,application/json" class="hidden" aria-hidden="true" tabindex="-1" />
+          <button type="button" id="btn-reset" class="btn-danger-outline" data-i18n="reset">پاک کردن همه داده‌ها</button>
         </div>
+
+        <p class="app-version" data-i18n="versionLabel">نسخه ۱۰</p>
       </div>
     </div>
 
     <!-- Card Modal -->
     <div id="modal-overlay" class="modal-overlay hidden">
-      <div class="modal">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <div class="modal-header">
           <h2 id="modal-title" data-i18n="newCard">کارت جدید</h2>
-          <button id="btn-close-modal" class="btn-icon">✕</button>
+          <button id="btn-close-modal" class="btn-icon" type="button" aria-label="بستن" data-i18n-aria-label="close">✕</button>
         </div>
         <div class="modal-body">
-          <label data-i18n="title">عنوان</label>
-          <input type="text" id="card-title" placeholder="عنوان کارت..." data-i18n-placeholder="cardTitlePlaceholder" />
+          <label for="card-title" data-i18n="title">عنوان</label>
+          <input type="text" id="card-title" placeholder="عنوان کارت..." data-i18n-placeholder="cardTitlePlaceholder" aria-label="عنوان" data-i18n-aria-label="title" />
 
-          <label data-i18n="description">توضیحات</label>
+          <label for="card-desc" data-i18n="description">توضیحات</label>
           <textarea id="card-desc" rows="3" placeholder="توضیحات اختیاری..." data-i18n-placeholder="cardDescPlaceholder"></textarea>
 
           <div class="form-row">
             <div>
-              <label data-i18n="priority">اولویت</label>
+              <label for="card-priority" data-i18n="priority">اولویت</label>
               <select id="card-priority">
                 <option value="low" data-i18n="priorityLow">کم</option>
                 <option value="medium" selected data-i18n="priorityMedium">متوسط</option>
@@ -162,19 +201,19 @@
               </select>
             </div>
             <div>
-              <label data-i18n="dueDate">تاریخ سررسید</label>
+              <label for="card-due" data-i18n="dueDate">تاریخ سررسید</label>
               <!-- Gregorian native picker -->
               <input type="date" id="card-due" class="due-input" />
               <!-- Jalali text input (shown when calendar is jalali) -->
-              <input type="text" id="card-due-jalali" class="due-input hidden" placeholder="۱۴۰۵۰۷۱۳ یا ۱۴۰۵/۰۷/۱۳" dir="ltr" inputmode="numeric" autocomplete="off" />
-              <small id="due-hint" class="due-hint hidden">فقط عدد بنویسید — اسلش خودکار می‌آید (مثال: ۱۴۰۵۰۷۱۳)</small>
+              <input type="text" id="card-due-jalali" class="due-input hidden" placeholder="۱۴۰۵/۰۷/۱۳" dir="ltr" inputmode="numeric" autocomplete="off" aria-label="تاریخ سررسید شمسی" data-i18n-aria-label="dueDateJalali" />
+              <small id="due-hint" class="due-hint hidden" data-i18n="dueHint">فقط عدد بنویسید — اسلش خودکار می‌آید (مثال: ۱۴۰۵۰۷۱۳)</small>
             </div>
           </div>
 
           <!-- Time + Reminder -->
           <div class="form-row">
             <div>
-              <label data-i18n="dueTime">ساعت یادآوری</label>
+              <label for="card-due-time" data-i18n="dueTime">ساعت یادآوری</label>
               <input type="time" id="card-due-time" value="09:00" />
             </div>
             <div class="remind-row">
@@ -186,7 +225,7 @@
           </div>
 
           <div id="sound-section" class="setting-group">
-            <label data-i18n="notifSound">صدای هشدار</label>
+            <label for="card-sound" data-i18n="notifSound">صدای هشدار</label>
             <div class="sound-row">
               <select id="card-sound">
                 <option value="chime1" data-i18n="sound1">زنگ ملایم ۱</option>
@@ -195,39 +234,45 @@
                 <option value="chime4" data-i18n="sound4">آلارم نرم</option>
                 <option value="chime5" data-i18n="sound5">نوتیفیکیشن کلاسیک</option>
               </select>
-              <button type="button" id="btn-preview-sound" class="btn-icon" title="پیش‌نمایش">🔊</button>
+              <button type="button" id="btn-preview-sound" class="btn-icon" title="پیش‌نمایش" data-i18n-title="previewSound" aria-label="پخش صدا" data-i18n-aria-label="previewSound">🔊</button>
             </div>
             <div class="custom-sound-row">
-              <input type="file" id="custom-sound-file" accept="audio/*" class="hidden" />
+              <input type="file" id="custom-sound-file" accept="audio/*" class="hidden" aria-hidden="true" tabindex="-1" />
               <button type="button" id="btn-add-custom-sound" class="btn-secondary btn-small" data-i18n="addCustomSound">+ صدای سفارشی از کامپیوتر</button>
             </div>
           </div>
 
           <label data-i18n="labels">برچسب‌ها</label>
           <div class="labels-input">
-            <button class="label-chip" data-label="blue">آبی</button>
-            <button class="label-chip" data-label="green">سبز</button>
-            <button class="label-chip" data-label="orange">نارنجی</button>
-            <button class="label-chip" data-label="red">قرمز</button>
-            <button class="label-chip" data-label="purple">بنفش</button>
+            <button type="button" class="label-chip" data-label="blue" aria-pressed="false" data-i18n="labelBlue">آبی</button>
+            <button type="button" class="label-chip" data-label="green" aria-pressed="false" data-i18n="labelGreen">سبز</button>
+            <button type="button" class="label-chip" data-label="orange" aria-pressed="false" data-i18n="labelOrange">نارنجی</button>
+            <button type="button" class="label-chip" data-label="red" aria-pressed="false" data-i18n="labelRed">قرمز</button>
+            <button type="button" class="label-chip" data-label="purple" aria-pressed="false" data-i18n="labelPurple">بنفش</button>
           </div>
 
           <label data-i18n="checklist">چک‌لیست</label>
           <div id="checklist-container"></div>
-          <button id="btn-add-checkitem" class="btn-small">+ آیتم</button>
+          <button type="button" id="btn-add-checkitem" class="btn-small">+ آیتم</button>
         </div>
         <div class="modal-footer">
-          <button id="btn-delete-card" class="btn-danger hidden" data-i18n="deleteCard">حذف کارت</button>
-          <button id="btn-save-card" class="btn-primary" data-i18n="save">ذخیره</button>
+          <button type="button" id="btn-delete-card" class="btn-danger hidden" data-i18n="deleteCard">حذف کارت</button>
+          <button type="button" id="btn-save-card" class="btn-primary" data-i18n="save">ذخیره</button>
         </div>
       </div>
     </div>
 
     <!-- Toast -->
-    <div id="toast" class="toast hidden"></div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   </div>
 
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="logic.js"></script>
   <script src="i18n.js"></script>
   <script src="app.js"></script>
+  <script src="firebase-sync.js"></script>
 </body>
 </html>

@@ -1,0 +1,13 @@
+{
+  "name": "kanban-pwa",
+  "version": "10.0.0",
+  "private": true,
+  "description": "Kanban PWA (v10) - single-page offline board with Jalali dates and reminders",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check logic.js && node --check i18n.js && node --check app.js && node --check sw.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

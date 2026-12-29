@@ -1,48 +1,129 @@
-// ===== Kanban v8 - Main Logic =====
+// ===== Kanban v9 - Main Logic =====
 
-const STORAGE_KEY = 'kanban-parsa-v2-data'; // keep same key so previous data is preserved
+const {
+  escapeHtml, toFaDigits, toEnDigits,
+  isValidIsoDate, isoToJalaliStr, formatJalaliTyping, jalaliStrToIso, normalizeTime,
+  sanitizeState, sanitizeSettings, parseBackup,
+  cardDueTimestamp, evaluateReminder, reminderKey,
+  LABELS, PRIORITIES, THEMES, MODES, CALENDARS, LANGS, BUILTIN_SOUNDS,
+  DEFAULT_SETTINGS, MAX_CUSTOM_SOUND_BYTES, REMINDER_GRACE_MS, SAFE_ID_RE
+} = window.KanbanLogic;
+
+const STORAGE_KEY = 'kanban-parsa-v2-data'; // keep same keys so previous data is preserved
 const SETTINGS_KEY = 'kanban-parsa-v2-settings';
+const NOTIFIED_KEY = 'kanban-parsa-v2-notified';
+const LANG_KEY = 'parsa-lang';
+const SOUND_DB_NAME = 'kanban-sounds-v1';
+const SOUND_STORE = 'sounds';
+const APP_VERSION = '10';
+
+function defaultSettings() {
+  return { ...DEFAULT_SETTINGS, customSounds: {} };
+}
 
 let state = { columns: [], nextId: 1 };
-let settings = {
-  lang: 'fa',
-  mode: 'light',       // light (day) | dark (night)
-  theme: 'mono',       // mono | ocean | forest | sunset | lavender | slate
-  calendar: 'jalali',
-  customSounds: {}     // id -> { name, dataUrl }
-};
+let settings = defaultSettings();
 
 let editingCard = null; // { columnId, cardId }
 let selectedLabels = [];
 let checklistItems = [];
 let dragData = null;
 let searchQuery = '';
-let notifiedKeys = new Set(); // avoid repeat alerts in same session
+let notifiedMap = {};       // reminder key -> timestamp (persisted in localStorage)
 let reminderTimer = null;
+let toastTimer = null;
+let audioCtx = null;
+let soundCache = {};        // custom sound id -> dataUrl (memory cache, backed by IndexedDB)
+let soundDbAvailable = (typeof indexedDB !== 'undefined');
+let lastFocusedBeforeModal = null;
+let swRegistration = null;
+let swHadController = false;
+let updateReloading = false;
 
 // ---------- Persistence ----------
-function loadAll() {
+function backupCorruptedRaw(raw) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) state = JSON.parse(raw);
-    else initDefaultBoard();
-
-    const sRaw = localStorage.getItem(SETTINGS_KEY);
-    if (sRaw) settings = { ...settings, ...JSON.parse(sRaw) };
-
-    ensureLockedColumns();
+    localStorage.setItem(STORAGE_KEY + '-corrupt-' + Date.now(), raw);
   } catch (e) {
-    console.error(e);
-    initDefaultBoard();
+    console.warn('Could not back up corrupted data', e);
   }
 }
 
+function loadAll() {
+  settings = defaultSettings();
+  let stateLoaded = false;
+
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      let parsed = null;
+      try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+      const clean = parsed ? sanitizeState(parsed) : null;
+      if (clean) {
+        state = clean;
+        stateLoaded = true;
+      } else {
+        // Never silently discard broken data: keep a copy before restoring defaults
+        backupCorruptedRaw(raw);
+      }
+    }
+  } catch (e) {
+    console.error('Failed to load board', e);
+  }
+
+  if (!stateLoaded) initDefaultBoard();
+
+  try {
+    const sRaw = localStorage.getItem(SETTINGS_KEY);
+    if (sRaw) {
+      let parsed = null;
+      try { parsed = JSON.parse(sRaw); } catch (e) { parsed = null; }
+      if (parsed) settings = sanitizeSettings(parsed, DEFAULT_SETTINGS);
+    }
+  } catch (e) {
+    console.error('Failed to load settings', e);
+  }
+
+  // Persist repaired/normalized data (locked columns, nextId, sanitized settings)
+  saveState();
+  saveSettings();
+  loadNotified();
+}
+
 function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  try {
+    // Keep one automatic pre-change snapshot per day as a recovery point.
+    const previous = localStorage.getItem(STORAGE_KEY);
+    if (previous) {
+      const dayKey = `kanban-v10-autobackup-${new Date().toISOString().slice(0, 10)}`;
+      if (!localStorage.getItem(dayKey)) localStorage.setItem(dayKey, previous);
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    window.dispatchEvent(new CustomEvent('kanban-state-saved'));
+    return true;
+  } catch (e) {
+    console.error('saveState failed', e);
+    showToast(t('toastSaveFailed'));
+    return false;
+  }
 }
 
 function saveSettings() {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    return true;
+  } catch (e) {
+    console.error('saveSettings failed', e);
+    showToast(t('toastSaveFailed'));
+    return false;
+  }
+}
+
+function defaultCard(overrides) {
+  return {
+    desc: '', priority: 'medium', due: '', dueTime: '09:00', remind: false,
+    sound: 'chime1', labels: [], checklist: [], ...overrides
+  };
 }
 
 function initDefaultBoard() {
@@ -55,8 +136,8 @@ function initDefaultBoard() {
         locked: true,
         title: '',
         cards: [
-          { id: 1, title: 'طراحی رابط کاربری', desc: 'طراحی صفحات اصلی', priority: 'high', due: '', labels: ['blue'], checklist: [] },
-          { id: 2, title: 'تنظیم پروژه', desc: '', priority: 'medium', due: '', labels: [], checklist: [] }
+          defaultCard({ id: 1, title: 'طراحی رابط کاربری', desc: 'طراحی صفحات اصلی', priority: 'high', labels: ['blue'] }),
+          defaultCard({ id: 2, title: 'تنظیم پروژه', labels: [] })
         ]
       },
       {
@@ -66,7 +147,7 @@ function initDefaultBoard() {
         locked: true,
         title: '',
         cards: [
-          { id: 3, title: 'پیاده‌سازی درگ‌اند‌دراپ', desc: 'جابجایی کارت‌ها', priority: 'high', due: '', labels: ['green'], checklist: [{ text: 'رویدادها', done: true }, { text: 'استایل', done: false }] }
+          defaultCard({ id: 3, title: 'پیاده‌سازی درگ‌اند‌دراپ', desc: 'جابجایی کارت‌ها', priority: 'high', labels: ['green'], checklist: [{ text: 'رویدادها', done: true }, { text: 'استایل', done: false }] })
         ]
       },
       {
@@ -76,37 +157,13 @@ function initDefaultBoard() {
         locked: true,
         title: '',
         cards: [
-          { id: 4, title: 'تحقیق درباره کانبان', desc: '', priority: 'low', due: '', labels: [], checklist: [] }
+          defaultCard({ id: 4, title: 'تحقیق درباره کانبان', priority: 'low', labels: [] })
         ]
       }
     ],
     nextId: 5
   };
   saveState();
-}
-
-/** Ensure first three classic columns stay locked and in correct order */
-function ensureLockedColumns() {
-  const defaults = [
-    { id: 1, key: 'todo', stage: 1 },
-    { id: 2, key: 'doing', stage: 2 },
-    { id: 3, key: 'done', stage: 3 }
-  ];
-  defaults.forEach(d => {
-    const col = state.columns.find(c => c.id === d.id || c.key === d.key);
-    if (col) {
-      col.locked = true;
-      col.key = d.key;
-      col.stage = d.stage;
-      col.id = d.id;
-    }
-  });
-  // Sort: locked stages 1→2→3 first, then custom columns
-  state.columns.sort((a, b) => {
-    const sa = a.locked ? (a.stage || 99) : 100 + (a.id || 0);
-    const sb = b.locked ? (b.stage || 99) : 100 + (b.id || 0);
-    return sa - sb;
-  });
 }
 
 function getColumnTitle(col) {
@@ -126,17 +183,23 @@ function getColumnStage(col) {
 
 // ---------- Theme & Mode ----------
 function applyThemeAndMode() {
-  // Migrate old "system" setting to light
   if (settings.mode === 'system') settings.mode = 'light';
+  if (!MODES.includes(settings.mode)) settings.mode = 'light';
+  if (!THEMES.includes(settings.theme)) settings.theme = 'mono';
 
+  const isDark = settings.mode === 'dark';
   document.documentElement.setAttribute('data-theme', settings.theme);
-  document.documentElement.setAttribute('data-mode', settings.mode === 'dark' ? 'dark' : 'light');
+  document.documentElement.setAttribute('data-mode', isDark ? 'dark' : 'light');
+
+  // Keep the browser UI colour in sync with the current mode
+  const meta = document.getElementById('meta-theme-color');
+  if (meta) meta.setAttribute('content', isDark ? '#0f172a' : '#f8fafc');
 
   // Header day/night icon
   const moon = document.querySelector('#btn-theme-toggle .theme-icon-moon');
   const sun = document.querySelector('#btn-theme-toggle .theme-icon-sun');
   if (moon && sun) {
-    if (settings.mode === 'dark') {
+    if (isDark) {
       moon.classList.add('hidden');
       sun.classList.remove('hidden');
     } else {
@@ -146,10 +209,14 @@ function applyThemeAndMode() {
   }
 
   document.querySelectorAll('.theme-swatch').forEach(b => {
-    b.classList.toggle('active', b.dataset.theme === settings.theme);
+    const active = b.dataset.theme === settings.theme;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
   document.querySelectorAll('.cal-btn').forEach(b => {
-    b.classList.toggle('active', b.dataset.cal === settings.calendar);
+    const active = b.dataset.cal === settings.calendar;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
 }
 
@@ -157,10 +224,6 @@ function toggleDayNight() {
   settings.mode = settings.mode === 'dark' ? 'light' : 'dark';
   saveSettings();
   applyThemeAndMode();
-}
-
-function watchSystemTheme() {
-  // no-op: day/night is manual only now
 }
 
 // ---------- Render ----------
@@ -171,8 +234,8 @@ function render() {
   if (state.columns.length === 0) {
     board.innerHTML = `
       <div class="empty-board">
-        <h2>${t('emptyBoard')}</h2>
-        <p>${t('emptyBoardHint')}</p>
+        <h2>${escapeHtml(t('emptyBoard'))}</h2>
+        <p>${escapeHtml(t('emptyBoardHint'))}</p>
       </div>`;
     return;
   }
@@ -182,27 +245,30 @@ function render() {
   state.columns.forEach(col => {
     const colEl = document.createElement('div');
     const stage = getColumnStage(col);
-    const colorClass = col.key ? ` column-${col.key}` : '';
+    const safeKey = (typeof col.key === 'string' && /^[a-z0-9_-]{1,32}$/.test(col.key)) ? col.key : '';
+    const colorClass = safeKey ? ` column-${safeKey}` : '';
+    const numericColId = Number(col.id) || 0;
     colEl.className = 'column' + (col.locked ? ' column-locked' : '') + colorClass;
-    colEl.dataset.columnId = col.id;
+    colEl.dataset.columnId = numericColId;
 
+    const cards = Array.isArray(col.cards) ? col.cards : [];
     const filteredCards = q
-      ? col.cards.filter(c =>
-          c.title.toLowerCase().includes(q) ||
-          (c.desc || '').toLowerCase().includes(q)
+      ? cards.filter(c =>
+          String(c.title || '').toLowerCase().includes(q) ||
+          String(c.desc || '').toLowerCase().includes(q)
         )
-      : col.cards;
+      : cards;
 
     const title = getColumnTitle(col);
     const titleHtml = col.locked
       ? `<span class="column-title column-title-locked">${escapeHtml(title)}</span>`
-      : `<input class="column-title" value="${escapeHtml(title)}" data-column-id="${col.id}" />`;
+      : `<input class="column-title" value="${escapeHtml(title)}" data-column-id="${numericColId}" aria-label="${escapeHtml(t('columnTitleAria'))}" />`;
     const deleteBtn = col.locked
       ? ''
-      : `<button class="btn-icon btn-delete-col" data-column-id="${col.id}" title="Delete">🗑️</button>`;
+      : `<button type="button" class="btn-icon btn-delete-col" data-column-id="${numericColId}" title="${escapeHtml(t('deleteColumn'))}" aria-label="${escapeHtml(t('deleteColumn'))}">🗑️</button>`;
     // Stage number (1,2,3) for main columns + card count
     const stageBadge = stage
-      ? `<span class="column-stage" title="مرحله ${stage}">${stage}</span>`
+      ? `<span class="column-stage" title="${escapeHtml(t('stage') + ' ' + stage)}">${stage}</span>`
       : '';
     const countBadge = `<span class="column-count">${filteredCards.length}</span>`;
 
@@ -213,18 +279,18 @@ function render() {
         ${countBadge}
         ${deleteBtn}
       </div>
-      <div class="column-cards" data-column-id="${col.id}"></div>
+      <div class="column-cards" data-column-id="${numericColId}"></div>
       <div class="column-footer">
-        <button class="btn-add-card" data-column-id="${col.id}">${t('addCard')}</button>
+        <button type="button" class="btn-add-card" data-column-id="${numericColId}">${escapeHtml(t('addCard'))}</button>
       </div>
     `;
 
     const cardsContainer = colEl.querySelector('.column-cards');
     filteredCards.forEach(card => {
-      cardsContainer.appendChild(createCardElement(card, col.id));
+      cardsContainer.appendChild(createCardElement(card, numericColId));
     });
 
-    // Drag events on column
+    // Drag events on column (unchanged engine — works on the user's phone)
     cardsContainer.addEventListener('dragover', e => {
       e.preventDefault();
       cardsContainer.classList.add('drag-over');
@@ -235,7 +301,7 @@ function render() {
     cardsContainer.addEventListener('drop', e => {
       e.preventDefault();
       cardsContainer.classList.remove('drag-over');
-      handleDrop(col.id);
+      handleDrop(numericColId);
     });
 
     board.appendChild(colEl);
@@ -248,6 +314,7 @@ function render() {
       const col = state.columns.find(c => c.id === id);
       if (col && !col.locked) {
         col.title = e.target.value.trim() || t('columnDefault');
+        e.target.value = col.title;
         saveState();
       }
     });
@@ -275,28 +342,37 @@ function render() {
 
 function createCardElement(card, columnId) {
   const el = document.createElement('div');
-  el.className = `card priority-${card.priority || 'medium'}`;
+  const priority = PRIORITIES.includes(card.priority) ? card.priority : 'medium';
+  el.className = `card priority-${priority}`;
   el.draggable = true;
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  el.setAttribute('aria-label', `${String(card.title || '')} — ${t('openCard')}`);
   el.dataset.cardId = card.id;
   el.dataset.columnId = columnId;
 
-  const labelsHtml = (card.labels || []).map(l => `<span class="label-dot ${l}"></span>`).join('');
-  const checkDone = (card.checklist || []).filter(i => i.done).length;
-  const checkTotal = (card.checklist || []).length;
+  const labels = Array.isArray(card.labels) ? card.labels.filter(l => LABELS.includes(l)) : [];
+  const labelsHtml = labels.map(l => `<span class="label-dot ${l}"></span>`).join('');
+  const checklist = Array.isArray(card.checklist) ? card.checklist : [];
+  const checkDone = checklist.filter(i => i && i.done).length;
+  const checkTotal = checklist.length;
   const checkHtml = checkTotal > 0
     ? `<span class="checklist-progress">${checkDone}/${checkTotal}</span>`
     : '';
 
-  const dueText = card.due ? formatDate(card.due) : '';
-  const timeText = card.due && card.dueTime ? card.dueTime : '';
-  const remindBadge = card.remind ? '<span class="remind-badge" title="Reminder">🔔</span>' : '';
+  const dueValid = card.due && isValidIsoDate(card.due);
+  const dueText = dueValid ? formatDate(card.due) : '';
+  const timeText = dueValid ? normalizeTime(card.dueTime, '') : '';
+  const remindBadge = card.remind
+    ? `<span class="remind-badge" aria-hidden="true" title="${escapeHtml(t('remindOn'))}">🔔</span>`
+    : '';
 
   el.innerHTML = `
     ${labelsHtml ? `<div class="card-labels">${labelsHtml}</div>` : ''}
     <div class="card-title">${escapeHtml(card.title)} ${remindBadge}</div>
     ${card.desc ? `<div class="card-desc">${escapeHtml(card.desc)}</div>` : ''}
     <div class="card-meta">
-      ${dueText ? `<span>📅 ${dueText}${timeText ? ' ' + timeText : ''}</span>` : ''}
+      ${dueText ? `<span>📅 ${escapeHtml(dueText)}${timeText ? ' ' + escapeHtml(timeText) : ''}</span>` : ''}
       ${checkHtml}
     </div>
   `;
@@ -304,13 +380,24 @@ function createCardElement(card, columnId) {
   el.addEventListener('dragstart', e => {
     dragData = { cardId: card.id, fromColumnId: columnId };
     el.classList.add('dragging');
-    e.dataTransfer.effectAllowed = 'move';
+    try {
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', String(card.id));
+      }
+    } catch (err) { /* ignore */ }
   });
   el.addEventListener('dragend', () => {
     el.classList.remove('dragging');
     dragData = null;
   });
   el.addEventListener('click', () => openCardModal(columnId, card.id));
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openCardModal(columnId, card.id);
+    }
+  });
 
   return el;
 }
@@ -334,6 +421,34 @@ function handleDrop(toColumnId) {
 }
 
 // ---------- Card Modal ----------
+function getFocusable(container) {
+  return Array.from(container.querySelectorAll(
+    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )).filter(el => el.offsetParent !== null || el === document.activeElement);
+}
+
+/** Keep Tab focus inside an open dialog */
+function trapFocus(e, container) {
+  if (e.key !== 'Tab') return;
+  const items = getFocusable(container);
+  if (items.length === 0) {
+    e.preventDefault();
+    return;
+  }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (e.shiftKey) {
+    if (active === first || !container.contains(active)) {
+      e.preventDefault();
+      last.focus();
+    }
+  } else if (active === last || !container.contains(active)) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
 function openCardModal(columnId, cardId = null) {
   editingCard = cardId ? { columnId, cardId } : { columnId, cardId: null };
   selectedLabels = [];
@@ -345,26 +460,27 @@ function openCardModal(columnId, cardId = null) {
   const descInput = document.getElementById('card-desc');
   const prioritySelect = document.getElementById('card-priority');
   const deleteBtn = document.getElementById('btn-delete-card');
+  const soundSel = document.getElementById('card-sound');
 
   let dueIso = '';
 
   if (cardId) {
     const col = state.columns.find(c => c.id === columnId);
-    const card = col?.cards.find(c => c.id === cardId);
+    const card = col && col.cards.find(c => c.id === cardId);
     if (!card) return;
 
     titleEl.textContent = t('editCard');
-    titleInput.value = card.title;
+    titleInput.value = card.title || '';
     descInput.value = card.desc || '';
-    prioritySelect.value = card.priority || 'medium';
+    prioritySelect.value = PRIORITIES.includes(card.priority) ? card.priority : 'medium';
     dueIso = card.due || '';
-    document.getElementById('card-due-time').value = card.dueTime || '09:00';
+    document.getElementById('card-due-time').value = normalizeTime(card.dueTime, '09:00');
     document.getElementById('card-remind').checked = !!card.remind;
-    selectedLabels = [...(card.labels || [])];
-    checklistItems = (card.checklist || []).map(i => ({ ...i }));
+    selectedLabels = Array.isArray(card.labels) ? card.labels.filter(l => LABELS.includes(l)) : [];
+    checklistItems = Array.isArray(card.checklist) ? card.checklist.map(i => ({ text: i.text || '', done: !!i.done })) : [];
     deleteBtn.classList.remove('hidden');
-    refreshSoundSelect();
-    document.getElementById('card-sound').value = card.sound || 'chime1';
+    refreshSoundSelect(soundSel);
+    setSelectValue(soundSel, card.sound, 'chime1');
   } else {
     titleEl.textContent = t('newCard');
     titleInput.value = '';
@@ -376,10 +492,14 @@ function openCardModal(columnId, cardId = null) {
     selectedLabels = [];
     checklistItems = [];
     deleteBtn.classList.add('hidden');
-    refreshSoundSelect();
-    document.getElementById('card-sound').value = 'chime1';
+    refreshSoundSelect(soundSel);
+    setSelectValue(soundSel, settings.notifSound, 'chime1');
   }
 
+  titleInput.removeAttribute('aria-invalid');
+  if (document.activeElement && typeof document.activeElement.focus === 'function') {
+    lastFocusedBeforeModal = document.activeElement;
+  }
   setupDueInputs(dueIso);
   updateLabelChips();
   renderChecklist();
@@ -388,13 +508,21 @@ function openCardModal(columnId, cardId = null) {
 }
 
 function closeModal() {
-  document.getElementById('modal-overlay').classList.add('hidden');
+  const modal = document.getElementById('modal-overlay');
+  if (modal.classList.contains('hidden')) return;
+  modal.classList.add('hidden');
   editingCard = null;
+  if (lastFocusedBeforeModal && document.contains(lastFocusedBeforeModal) && typeof lastFocusedBeforeModal.focus === 'function') {
+    try { lastFocusedBeforeModal.focus(); } catch (e) { /* ignore */ }
+  }
+  lastFocusedBeforeModal = null;
 }
 
 function updateLabelChips() {
   document.querySelectorAll('.label-chip').forEach(chip => {
-    chip.classList.toggle('selected', selectedLabels.includes(chip.dataset.label));
+    const on = selectedLabels.includes(chip.dataset.label);
+    chip.classList.toggle('selected', on);
+    chip.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
 }
 
@@ -405,9 +533,9 @@ function renderChecklist() {
     const div = document.createElement('div');
     div.className = 'check-item';
     div.innerHTML = `
-      <input type="checkbox" ${item.done ? 'checked' : ''} data-idx="${idx}" />
-      <input type="text" value="${escapeHtml(item.text)}" data-idx="${idx}" />
-      <button class="btn-icon" data-remove="${idx}">✕</button>
+      <input type="checkbox" ${item.done ? 'checked' : ''} data-idx="${idx}" aria-label="${escapeHtml(t('checklistDoneAria'))}" />
+      <input type="text" value="${escapeHtml(item.text)}" data-idx="${idx}" aria-label="${escapeHtml(t('checklistItemAria'))}" />
+      <button type="button" class="btn-icon" data-remove="${idx}" aria-label="${escapeHtml(t('deleteChecklistItem'))}" title="${escapeHtml(t('deleteChecklistItem'))}">✕</button>
     `;
     container.appendChild(div);
   });
@@ -431,24 +559,52 @@ function renderChecklist() {
 }
 
 function saveCard() {
-  const title = document.getElementById('card-title').value.trim();
-  if (!title) return;
-
-  const desc = document.getElementById('card-desc').value.trim();
-  const priority = document.getElementById('card-priority').value;
-  const due = getDueValueFromInputs();
-  const dueTime = document.getElementById('card-due-time').value || '09:00';
-  const remind = document.getElementById('card-remind').checked;
-  const sound = document.getElementById('card-sound').value || 'chime1';
-
-  // Sync checklist texts
+  // Sync checklist texts before validating/saving
   document.querySelectorAll('#checklist-container input[type="text"]').forEach(inp => {
     const idx = +inp.dataset.idx;
     if (checklistItems[idx]) checklistItems[idx].text = inp.value;
   });
 
+  const titleInput = document.getElementById('card-title');
+  const title = titleInput.value.trim();
+  if (!title) {
+    showToast(t('toastTitleRequired'));
+    titleInput.setAttribute('aria-invalid', 'true');
+    titleInput.focus();
+    return;
+  }
+  titleInput.removeAttribute('aria-invalid');
+
+  if (!editingCard) return;
   const col = state.columns.find(c => c.id === editingCard.columnId);
   if (!col) return;
+
+  // Validate due date (never silently drop/roll over an invalid date)
+  const due = getDueValueFromInputs();
+  const dueRaw = getDueRawInput();
+  if (dueRaw) {
+    if (!due) {
+      showToast(t('toastDueInvalid'));
+      focusDueInput();
+      return;
+    }
+  }
+  const dueTime = normalizeTime(document.getElementById('card-due-time').value, '09:00');
+  const remind = document.getElementById('card-remind').checked;
+  if (remind && !due) {
+    showToast(t('toastDueRequired'));
+    focusDueInput();
+    return;
+  }
+
+  const desc = document.getElementById('card-desc').value.trim();
+  const priority = PRIORITIES.includes(document.getElementById('card-priority').value)
+    ? document.getElementById('card-priority').value : 'medium';
+  const soundSel = document.getElementById('card-sound');
+  const sound = soundSel && SAFE_ID_RE.test(soundSel.value) ? soundSel.value : 'chime1';
+  const cleanChecklist = checklistItems
+    .map(i => ({ text: String(i.text || '').trim(), done: !!i.done }))
+    .filter(i => i.text);
 
   if (editingCard.cardId) {
     const card = col.cards.find(c => c.id === editingCard.cardId);
@@ -461,7 +617,7 @@ function saveCard() {
       card.remind = remind;
       card.sound = sound;
       card.labels = [...selectedLabels];
-      card.checklist = checklistItems.filter(i => i.text.trim());
+      card.checklist = cleanChecklist;
     }
   } else {
     col.cards.push({
@@ -474,7 +630,7 @@ function saveCard() {
       remind,
       sound,
       labels: [...selectedLabels],
-      checklist: checklistItems.filter(i => i.text.trim())
+      checklist: cleanChecklist
     });
   }
 
@@ -482,10 +638,12 @@ function saveCard() {
   closeModal();
   render();
   showToast(t('toastSaved'));
+  checkReminders(); // a newly saved card might already be due
 }
 
 function deleteCard() {
-  if (!editingCard?.cardId) return;
+  if (!editingCard || !editingCard.cardId) return;
+  if (!confirm(t('confirmDeleteCard'))) return;
   const col = state.columns.find(c => c.id === editingCard.columnId);
   if (!col) return;
   col.cards = col.cards.filter(c => c.id !== editingCard.cardId);
@@ -495,116 +653,17 @@ function deleteCard() {
   showToast(t('toastDeleted'));
 }
 
-// ---------- Helpers ----------
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-// ---------- Jalali helpers (lightweight) ----------
-function toJalali(gy, gm, gd) {
-  const g_d_m = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
-  let gy2 = (gm > 2) ? (gy + 1) : gy;
-  let days = 355666 + (365 * gy) + Math.floor((gy2 + 3) / 4) - Math.floor((gy2 + 99) / 100) + Math.floor((gy2 + 399) / 400) + gd + g_d_m[gm - 1];
-  let jy = -1595 + (33 * Math.floor(days / 12053));
-  days %= 12053;
-  jy += 4 * Math.floor(days / 1461);
-  days %= 1461;
-  if (days > 365) {
-    jy += Math.floor((days - 1) / 365);
-    days = (days - 1) % 365;
-  }
-  const jm = (days < 186) ? 1 + Math.floor(days / 31) : 7 + Math.floor((days - 186) / 30);
-  const jd = 1 + ((days < 186) ? (days % 31) : ((days - 186) % 30));
-  return { jy, jm, jd };
-}
-
-function toGregorian(jy, jm, jd) {
-  jy += 1595;
-  let days = -355668 + (365 * jy) + Math.floor(jy / 33) * 8 + Math.floor(((jy % 33) + 3) / 4) + jd + ((jm < 7) ? (jm - 1) * 31 : ((jm - 7) * 30 + 186));
-  let gy = 400 * Math.floor(days / 146097);
-  days %= 146097;
-  if (days > 36524) {
-    gy += 100 * Math.floor(--days / 36524);
-    days %= 36524;
-    if (days >= 365) days++;
-  }
-  gy += 4 * Math.floor(days / 1461);
-  days %= 1461;
-  if (days > 365) {
-    gy += Math.floor((days - 1) / 365);
-    days = (days - 1) % 365;
-  }
-  let gd = days + 1;
-  const sal_a = [0, 31, ((gy % 4 === 0 && gy % 100 !== 0) || (gy % 400 === 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  let gm = 0;
-  while (gm < 13 && gd > sal_a[gm]) {
-    gd -= sal_a[gm];
-    gm++;
-  }
-  return { gy, gm, gd };
-}
-
-function toFaDigits(s) {
-  return String(s).replace(/\d/g, dig => '۰۱۲۳۴۵۶۷۸۹'[dig]);
-}
-function toEnDigits(s) {
-  return String(s)
-    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
-}
-
-function isoToJalaliStr(iso) {
-  if (!iso) return '';
-  const [y, m, d] = iso.split('-').map(Number);
-  if (!y) return '';
-  const { jy, jm, jd } = toJalali(y, m, d);
-  const pad = n => String(n).padStart(2, '0');
-  return toFaDigits(`${jy}/${pad(jm)}/${pad(jd)}`);
-}
-
-/** Auto-format raw digits to YYYY/MM/DD (Jalali). Accepts 14050713 → ۱۴۰۵/۰۷/۱۳ */
-function formatJalaliTyping(raw) {
-  let digits = toEnDigits(raw).replace(/\D/g, '').slice(0, 8);
-  let out = '';
-  if (digits.length <= 4) {
-    out = digits;
-  } else if (digits.length <= 6) {
-    out = digits.slice(0, 4) + '/' + digits.slice(4);
-  } else {
-    out = digits.slice(0, 4) + '/' + digits.slice(4, 6) + '/' + digits.slice(6);
-  }
-  return toFaDigits(out);
-}
-
-function jalaliStrToIso(str) {
-  if (!str || !str.trim()) return '';
-  let en = toEnDigits(str.trim()).replace(/[-.]/g, '/');
-  // Support continuous digits: 14050713
-  if (!en.includes('/') && /^\d{8}$/.test(en)) {
-    en = en.slice(0, 4) + '/' + en.slice(4, 6) + '/' + en.slice(6);
-  }
-  const parts = en.split('/').map(p => parseInt(p, 10));
-  if (parts.length < 3 || parts.some(isNaN)) return '';
-  let [jy, jm, jd] = parts;
-  if (jm < 1 || jm > 12 || jd < 1 || jd > 31) return '';
-  const { gy, gm, gd } = toGregorian(jy, jm, jd);
-  const pad = n => String(n).padStart(2, '0');
-  return `${gy}-${pad(gm)}-${pad(gd)}`;
-}
-
+// ---------- Date display & inputs ----------
 function formatDate(iso) {
-  if (!iso) return '';
+  if (!iso || !isValidIsoDate(iso)) return '';
   try {
     const d = new Date(iso + 'T00:00:00');
+    if (isNaN(d.getTime())) return iso;
     if (settings.calendar === 'jalali') {
       return d.toLocaleDateString('fa-IR');
     }
     return d.toLocaleDateString('en-GB');
-  } catch {
+  } catch (e) {
     return iso;
   }
 }
@@ -619,10 +678,8 @@ function setupDueInputs(isoValue) {
     dueGreg.classList.add('hidden');
     dueJalali.classList.remove('hidden');
     dueHint.classList.remove('hidden');
-    dueJalali.value = isoToJalaliStr(isoValue || '');
-    dueHint.textContent = settings.lang === 'fa'
-      ? 'فقط عدد بنویسید — اسلش خودکار می‌آید (مثال: ۱۴۰۵۰۷۱۳)'
-      : 'Type digits only — slashes appear automatically (e.g. 14050713)';
+    dueJalali.value = isoValue ? isoToJalaliStr(isoValue) : '';
+    dueHint.textContent = t('dueHint');
   } else {
     dueGreg.classList.remove('hidden');
     dueJalali.classList.add('hidden');
@@ -631,11 +688,27 @@ function setupDueInputs(isoValue) {
   }
 }
 
+function getDueRawInput() {
+  if (settings.calendar === 'jalali') {
+    return document.getElementById('card-due-jalali').value.trim();
+  }
+  return document.getElementById('card-due').value.trim();
+}
+
 function getDueValueFromInputs() {
   if (settings.calendar === 'jalali') {
-    return jalaliStrToIso(document.getElementById('card-due-jalali').value);
+    const raw = document.getElementById('card-due-jalali').value.trim();
+    return raw ? jalaliStrToIso(raw) : '';
   }
-  return document.getElementById('card-due').value;
+  const raw = document.getElementById('card-due').value.trim();
+  return raw && isValidIsoDate(raw) ? raw : '';
+}
+
+function focusDueInput() {
+  const el = settings.calendar === 'jalali'
+    ? document.getElementById('card-due-jalali')
+    : document.getElementById('card-due');
+  if (el && typeof el.focus === 'function') el.focus();
 }
 
 function bindJalaliDateInput() {
@@ -644,23 +717,31 @@ function bindJalaliDateInput() {
   dueJalali.dataset.bound = '1';
   dueJalali.addEventListener('input', e => {
     const formatted = formatJalaliTyping(e.target.value);
-    e.target.value = formatted;
+    if (e.target.value !== formatted) e.target.value = formatted;
   });
-  // Allow paste of continuous digits
+  // Allow paste of continuous digits or grouped dates (1405/7/3 stays 1405/7/3)
   dueJalali.addEventListener('paste', e => {
     e.preventDefault();
-    const text = (e.clipboardData || window.clipboardData).getData('text');
+    const clip = (e.clipboardData || window.clipboardData);
+    const text = clip ? clip.getData('text') : '';
     e.target.value = formatJalaliTyping(text);
   });
 }
 
+// ---------- Toast ----------
 function showToast(msg) {
   const el = document.getElementById('toast');
+  if (!el) return;
   el.textContent = msg;
   el.classList.remove('hidden');
-  setTimeout(() => el.classList.add('hidden'), 2200);
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.classList.add('hidden');
+    toastTimer = null;
+  }, 2400);
 }
 
+// ---------- Columns ----------
 function addColumn() {
   state.columns.push({
     id: state.nextId++,
@@ -672,51 +753,122 @@ function addColumn() {
 }
 
 // ---------- Export / Import / Reset ----------
+function buildSettingsForExport() {
+  const custom = {};
+  Object.entries(settings.customSounds || {}).forEach(([id, info]) => {
+    const entry = { name: (info && info.name) || id };
+    const dataUrl = soundCache[id] || (info && info.dataUrl);
+    if (dataUrl) entry.dataUrl = dataUrl;
+    custom[id] = entry;
+  });
+  return { ...settings, customSounds: custom };
+}
+
 function exportData() {
-  const blob = new Blob([JSON.stringify({ state, settings }, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `kanban-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-  showToast(t('toastExported'));
+  try {
+    const payload = { app: 'kanban', version: APP_VERSION, state, settings: buildSettingsForExport() };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kanban-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    // Revoke later so slow mobile browsers can finish the download
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    showToast(t('toastExported'));
+  } catch (e) {
+    console.error('Export failed', e);
+    showToast(t('toastExportFailed'));
+  }
 }
 
 function importData(file) {
+  if (!file) return;
   const reader = new FileReader();
-  reader.onload = e => {
-    try {
-      const data = JSON.parse(e.target.result);
-      if (data.state) state = data.state;
-      if (data.settings) settings = { ...settings, ...data.settings };
-      saveState();
-      saveSettings();
-      applyThemeAndMode();
-      applyLanguage(settings.lang);
-      render();
-      showToast(t('toastImported'));
-    } catch {
-      alert('Invalid file');
+  reader.onload = async e => {
+    const text = typeof e.target.result === 'string' ? e.target.result : '';
+    const result = parseBackup(text, settings);
+    if (!result.ok) {
+      // Invalid file: leave the current board/settings completely untouched
+      alert(t('importInvalid'));
+      return;
     }
+    state = result.state;
+    settings = result.settings;
+    saveState();
+    saveSettings();
+    applyThemeAndMode();
+    applyLanguage(settings.lang);
+    try { await syncSoundsAfterImport(); } catch (err) { console.warn('Sound import failed', err); }
+    updateNotifStatusUI();
+    refreshSoundSelects();
+    render();
+    showToast(t('toastImported'));
   };
+  reader.onerror = () => alert(t('importInvalid'));
   reader.readAsText(file);
 }
 
 function resetData() {
   if (!confirm(t('confirmReset'))) return;
-  localStorage.removeItem(STORAGE_KEY);
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(SETTINGS_KEY);
+    localStorage.removeItem(NOTIFIED_KEY);
+    localStorage.removeItem(LANG_KEY);
+  } catch (e) { console.warn(e); }
+  notifiedMap = {};
+  settings = defaultSettings();
+  soundCache = {};
+  if (soundDbAvailable) {
+    idbClearSounds().catch(e => console.warn('Could not clear sound DB', e));
+  }
   initDefaultBoard();
+  saveSettings();
+  applyLanguage(settings.lang);
+  applyThemeAndMode();
+  refreshSoundSelects();
+  updateNotifStatusUI();
   render();
   showToast(t('toastReset'));
 }
 
-// ---------- Sounds (Web Audio – 5 pleasant built-in chimes) ----------
-function playChime(id) {
+// ---------- Sounds (Web Audio – 5 built-in chimes + custom files) ----------
+function getAudioContext() {
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const now = ctx.currentTime;
+    if (!audioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      audioCtx = new Ctx();
+    }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  } catch (e) {
+    console.warn('AudioContext unavailable', e);
+    return null;
+  }
+}
 
+function playDataUrl(dataUrl) {
+  try {
+    const audio = new Audio(dataUrl);
+    audio.volume = 0.7;
+    const p = audio.play();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (e) {
+    console.warn('Custom sound playback failed', e);
+  }
+}
+
+function playBuiltinChime(id) {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
     const tones = {
       chime1: [{ f: 523.25, d: 0.15 }, { f: 659.25, d: 0.15 }, { f: 783.99, d: 0.35 }],
       chime2: [{ f: 392.00, d: 0.12 }, { f: 523.25, d: 0.12 }, { f: 659.25, d: 0.30 }],
@@ -725,120 +877,493 @@ function playChime(id) {
       chime5: [{ f: 587.33, d: 0.10 }, { f: 740.00, d: 0.10 }, { f: 880.00, d: 0.25 }]
     };
 
-    // Custom sound from settings
-    if (settings.customSounds && settings.customSounds[id]) {
-      const audio = new Audio(settings.customSounds[id].dataUrl);
-      audio.volume = 0.7;
-      audio.play().catch(() => {});
-      return;
-    }
-
     const seq = tones[id] || tones.chime1;
-    let t = now;
+    let start = ctx.currentTime + 0.01;
     seq.forEach(note => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
       osc.frequency.value = note.f;
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.exponentialRampToValueAtTime(0.35, t + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + note.d);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.35, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + note.d);
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + note.d + 0.05);
-      t += note.d * 0.85;
+      osc.start(start);
+      osc.stop(start + note.d + 0.05);
+      start += note.d * 0.85;
     });
   } catch (e) {
     console.warn('Sound play failed', e);
   }
 }
 
+function playChime(id) {
+  const custom = (settings.customSounds || {})[id];
+  const looksCustom = custom || (typeof id === 'string' && id.indexOf('custom_') === 0);
+  if (looksCustom) {
+    const cached = soundCache[id] || (custom && custom.dataUrl);
+    if (cached) {
+      playDataUrl(cached);
+      return;
+    }
+    if (soundDbAvailable) {
+      idbGetSound(id).then(rec => {
+        if (rec && typeof rec.dataUrl === 'string') {
+          soundCache[id] = rec.dataUrl;
+          playDataUrl(rec.dataUrl);
+        } else {
+          playBuiltinChime('chime1');
+        }
+      }).catch(() => playBuiltinChime('chime1'));
+      return;
+    }
+    playBuiltinChime('chime1');
+    return;
+  }
+  playBuiltinChime(id);
+}
+
+// ---------- Custom sounds storage (IndexedDB, with localStorage migration/fallback) ----------
+function openSoundDB() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    let req;
+    try { req = indexedDB.open(SOUND_DB_NAME, 1); } catch (e) { reject(e); return; }
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(SOUND_STORE)) {
+        db.createObjectStore(SOUND_STORE, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+    req.onblocked = () => reject(new Error('IndexedDB blocked'));
+  });
+}
+
+function idbGetAllSounds() {
+  return openSoundDB().then(db => new Promise((resolve, reject) => {
+    let tx, req;
+    try {
+      tx = db.transaction(SOUND_STORE, 'readonly');
+      req = tx.objectStore(SOUND_STORE).getAll();
+    } catch (e) { db.close(); reject(e); return; }
+    req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+    req.onerror = () => reject(req.error);
+    tx.oncomplete = () => db.close();
+  }));
+}
+
+function idbGetSound(id) {
+  return openSoundDB().then(db => new Promise((resolve, reject) => {
+    let tx, req;
+    try {
+      tx = db.transaction(SOUND_STORE, 'readonly');
+      req = tx.objectStore(SOUND_STORE).get(id);
+    } catch (e) { db.close(); reject(e); return; }
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+    tx.oncomplete = () => db.close();
+  }));
+}
+
+function idbPutSound(record) {
+  return openSoundDB().then(db => new Promise((resolve, reject) => {
+    let tx;
+    try {
+      tx = db.transaction(SOUND_STORE, 'readwrite');
+      tx.objectStore(SOUND_STORE).put(record);
+    } catch (e) { db.close(); reject(e); return; }
+    tx.oncomplete = () => { db.close(); resolve(true); };
+    tx.onerror = () => { db.close(); reject(tx.error || new Error('IndexedDB write failed')); };
+    tx.onabort = () => { db.close(); reject(tx.error || new Error('IndexedDB write aborted')); };
+  }));
+}
+
+function idbClearSounds() {
+  return openSoundDB().then(db => new Promise((resolve, reject) => {
+    let tx;
+    try {
+      tx = db.transaction(SOUND_STORE, 'readwrite');
+      tx.objectStore(SOUND_STORE).clear();
+    } catch (e) { db.close(); reject(e); return; }
+    tx.oncomplete = () => { db.close(); resolve(true); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+    tx.onabort = () => { db.close(); reject(tx.error); };
+  }));
+}
+
+function readFileAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(reader.error || new Error('File read failed'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Load custom sounds from IndexedDB and migrate any legacy dataUrl kept in localStorage settings. */
+async function initSounds() {
+  let stored = [];
+  if (soundDbAvailable) {
+    try {
+      stored = await idbGetAllSounds();
+    } catch (e) {
+      console.warn('IndexedDB unavailable, keeping custom sounds in localStorage', e);
+      soundDbAvailable = false;
+    }
+  }
+
+  const custom = settings.customSounds || {};
+  let changed = false;
+
+  // Restore from IndexedDB (source of truth for audio data)
+  stored.forEach(rec => {
+    if (rec && typeof rec.id === 'string' && typeof rec.dataUrl === 'string') {
+      soundCache[rec.id] = rec.dataUrl;
+    }
+  });
+
+  // Migrate legacy entries { name, dataUrl } out of localStorage
+  for (const [id, info] of Object.entries(custom)) {
+    if (!info) { delete custom[id]; changed = true; continue; }
+    if (typeof info.dataUrl === 'string') {
+      const dataUrl = info.dataUrl;
+      if (soundDbAvailable) {
+        try {
+          await idbPutSound({ id, name: info.name || id, dataUrl });
+          soundCache[id] = dataUrl;
+          delete info.dataUrl;
+          changed = true;
+        } catch (e) {
+          // Keep the dataUrl fallback so the sound is not lost
+          console.warn('Sound migration failed', e);
+          soundCache[id] = dataUrl;
+        }
+      } else {
+        soundCache[id] = dataUrl;
+      }
+    } else if (!soundCache[id]) {
+      // Metadata without audio anywhere → drop it
+      delete custom[id];
+      changed = true;
+    }
+  }
+
+  // Ensure every stored sound has metadata (e.g. if settings were lost but IDB kept the audio)
+  stored.forEach(rec => {
+    if (rec && typeof rec.id === 'string' && soundCache[rec.id] && !custom[rec.id]) {
+      custom[rec.id] = { name: rec.name || rec.id };
+      changed = true;
+    }
+  });
+
+  settings.customSounds = custom;
+  if (changed) saveSettings();
+  refreshSoundSelects();
+}
+
+/** After importing a backup: move embedded audio dataUrls into IndexedDB and drop missing ones. */
+async function syncSoundsAfterImport() {
+  const custom = settings.customSounds || {};
+  let changed = false;
+
+  for (const [id, info] of Object.entries(custom)) {
+    if (!info) { delete custom[id]; changed = true; continue; }
+    if (typeof info.dataUrl === 'string') {
+      const dataUrl = info.dataUrl;
+      if (soundDbAvailable) {
+        try {
+          await idbPutSound({ id, name: info.name || id, dataUrl });
+          soundCache[id] = dataUrl;
+          delete info.dataUrl;
+          changed = true;
+        } catch (e) {
+          console.warn('Could not store imported sound', e);
+          soundCache[id] = dataUrl;
+        }
+      } else {
+        soundCache[id] = dataUrl;
+      }
+    } else if (!soundCache[id] && soundDbAvailable) {
+      try {
+        const rec = await idbGetSound(id);
+        if (rec && typeof rec.dataUrl === 'string') soundCache[id] = rec.dataUrl;
+        else { delete custom[id]; changed = true; }
+      } catch (e) {
+        delete custom[id];
+        changed = true;
+      }
+    } else if (!soundCache[id]) {
+      delete custom[id];
+      changed = true;
+    }
+  }
+
+  settings.customSounds = custom;
+  if (changed) saveSettings();
+}
+
+async function handleCustomSoundUpload(file) {
+  if (!file) return;
+  if (!file.type || !file.type.startsWith('audio/')) {
+    alert(t('customSoundInvalid'));
+    return;
+  }
+  if (file.size > MAX_CUSTOM_SOUND_BYTES) {
+    alert(t('customSoundTooLarge'));
+    return;
+  }
+
+  let dataUrl = '';
+  try { dataUrl = await readFileAsDataURL(file); } catch (e) { dataUrl = ''; }
+  if (!dataUrl || dataUrl.indexOf('data:audio/') !== 0) {
+    alert(t('customSoundInvalid'));
+    return;
+  }
+
+  const id = 'custom_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+  const name = (file.name || 'sound').replace(/\.[^.]+$/, '').slice(0, 80) || id;
+
+  let storedInDb = false;
+  if (soundDbAvailable) {
+    try {
+      await idbPutSound({ id, name, dataUrl });
+      storedInDb = true;
+    } catch (e) {
+      console.warn('IndexedDB sound save failed, using localStorage fallback', e);
+    }
+  }
+
+  settings.customSounds = settings.customSounds || {};
+  settings.customSounds[id] = storedInDb ? { name } : { name, dataUrl };
+  const saved = saveSettings();
+  if (!saved && !storedInDb) {
+    delete settings.customSounds[id];
+    alert(t('customSoundSaveFailed'));
+    return;
+  }
+
+  soundCache[id] = dataUrl;
+  refreshSoundSelects();
+  const cardSel = document.getElementById('card-sound');
+  if (cardSel) cardSel.value = id;
+  const setSel = document.getElementById('settings-sound');
+  if (setSel) setSel.value = id;
+  showToast(t('toastSoundAdded'));
+  playChime(id);
+}
+
+function refreshSoundSelect(sel) {
+  if (!sel) return;
+  const prev = sel.value;
+  [...sel.options].forEach(opt => {
+    if (!BUILTIN_SOUNDS.includes(opt.value)) opt.remove();
+  });
+  Object.entries(settings.customSounds || {}).forEach(([id, info]) => {
+    if (!info) return;
+    if (!soundCache[id] && !info.dataUrl) return;
+    const opt = document.createElement('option');
+    opt.value = id;
+    opt.textContent = info.name || id;
+    sel.appendChild(opt);
+  });
+  if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+}
+
+function setSelectValue(sel, value, fallback) {
+  if (!sel) return;
+  if (value && [...sel.options].some(o => o.value === value)) sel.value = value;
+  else if (fallback && [...sel.options].some(o => o.value === fallback)) sel.value = fallback;
+  else if (sel.options.length) sel.selectedIndex = 0;
+}
+
+function refreshSoundSelects() {
+  const cardSel = document.getElementById('card-sound');
+  if (cardSel) {
+    refreshSoundSelect(cardSel);
+    setSelectValue(cardSel, cardSel.value, 'chime1');
+  }
+  const setSel = document.getElementById('settings-sound');
+  if (setSel) {
+    refreshSoundSelect(setSel);
+    setSelectValue(setSel, settings.notifSound, 'chime1');
+  }
+}
+
 // ---------- Notifications ----------
 function updateNotifStatusUI() {
   const el = document.getElementById('notif-status');
-  if (!el || !('Notification' in window)) {
-    if (el) el.textContent = 'Notifications not supported';
+  if (!el) return;
+  if (typeof Notification === 'undefined') {
+    el.textContent = t('notifNotSupported');
     return;
   }
-  const p = Notification.permission;
+  let p = 'default';
+  try { p = Notification.permission; } catch (e) { p = 'default'; }
   if (p === 'granted') el.textContent = t('notifGranted');
   else if (p === 'denied') el.textContent = t('notifDenied');
   else el.textContent = t('notifDefault');
 }
 
 async function requestNotificationPermission() {
-  if (!('Notification' in window)) {
-    alert('مرورگر شما از اعلان پشتیبانی نمی‌کند');
+  if (typeof Notification === 'undefined' || typeof Notification.requestPermission !== 'function') {
+    alert(t('notifNotSupported'));
     return;
   }
-  const result = await Notification.requestPermission();
-  updateNotifStatusUI();
-  if (result === 'granted') {
-    showToast(t('notifGranted'));
+  try {
+    const result = await Notification.requestPermission();
+    updateNotifStatusUI();
+    if (result === 'granted') {
+      showToast(t('notifGranted'));
+      await showSystemNotification(t('appName'), t('testNotifBody'), null, { tag: 'kanban-permission-test' });
+    } else if (result === 'denied') {
+      showToast(t('notifDenied'));
+    }
+  } catch (e) {
+    console.warn('Notification permission request failed', e);
+    alert(t('notifNotSupported'));
   }
 }
 
-function showSystemNotification(title, body, soundId) {
-  if ('Notification' in window && Notification.permission === 'granted') {
-    try {
-      const n = new Notification(title, {
-        body: body || '',
-        icon: './icon-192.png',
-        badge: './icon-192.png',
-        tag: 'kanban-remind',
-        requireInteraction: true
-      });
-      n.onclick = () => {
-        window.focus();
-        n.close();
-      };
-    } catch (e) {
-      console.warn(e);
+async function getSwRegistration() {
+  if (swRegistration) return swRegistration;
+  if (!('serviceWorker' in navigator)) return null;
+  try {
+    const timeout = new Promise(resolve => setTimeout(() => resolve(null), 2500));
+    const reg = await Promise.race([navigator.serviceWorker.ready, timeout]);
+    if (reg) swRegistration = reg;
+    return reg || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * Show a system notification.
+ * Prefers ServiceWorkerRegistration.showNotification (works on Android Chrome + installed iOS PWA),
+ * falls back to the Notification constructor where a service worker is not available.
+ */
+async function showSystemNotification(title, body, soundId, opts = {}) {
+  let shown = false;
+  if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    const tag = opts.tag || ('kanban-test-' + Date.now());
+    const notifOptions = {
+      body: body || '',
+      icon: './icon-192.png',
+      badge: './icon-192.png',
+      tag,
+      renotify: true,
+      requireInteraction: !!opts.requireInteraction,
+      data: { url: './' }
+    };
+    const reg = await getSwRegistration();
+    if (reg && typeof reg.showNotification === 'function') {
+      try {
+        await reg.showNotification(title, notifOptions);
+        shown = true;
+      } catch (e) {
+        console.warn('Service worker notification failed', e);
+      }
+    }
+    if (!shown) {
+      try {
+        const n = new Notification(title, notifOptions);
+        n.onclick = () => {
+          try { window.focus(); n.close(); } catch (e) { /* ignore */ }
+        };
+        shown = true;
+      } catch (e) {
+        console.warn('Notification fallback failed', e);
+      }
     }
   }
   if (soundId) playChime(soundId);
   showToast(title);
+  return shown;
 }
 
 function testNotification() {
-  showSystemNotification(
-    t('appName'),
-    t('toastRemind') || 'Test reminder',
-    document.getElementById('card-sound')?.value || 'chime1'
-  );
+  const soundId = (settings.notifSound && SAFE_ID_RE.test(settings.notifSound)) ? settings.notifSound : 'chime1';
+  if (typeof Notification === 'undefined') {
+    playChime(soundId);
+    showToast(t('notifNotSupported'));
+    return;
+  }
+  if (Notification.permission !== 'granted') {
+    // Still play the chosen sound so the user can test it; system notification needs permission
+    playChime(soundId);
+    showToast(t('notifDefault'));
+    return;
+  }
+  return showSystemNotification(t('appName'), t('testNotifBody'), soundId, { tag: 'kanban-test-' + Date.now() });
 }
 
 // ---------- Reminder engine ----------
-function cardDueTimestamp(card) {
-  if (!card.due) return null;
-  const time = card.dueTime || '09:00';
-  const [hh, mm] = time.split(':').map(Number);
-  const d = new Date(card.due + 'T00:00:00');
-  d.setHours(hh || 0, mm || 0, 0, 0);
-  return d.getTime();
+function loadNotified() {
+  notifiedMap = {};
+  try {
+    const raw = localStorage.getItem(NOTIFIED_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        notifiedMap = parsed;
+      }
+    }
+  } catch (e) {
+    notifiedMap = {};
+  }
+  pruneNotified();
+}
+
+function pruneNotified() {
+  const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  Object.keys(notifiedMap).forEach(k => {
+    if (typeof notifiedMap[k] !== 'number' || notifiedMap[k] < cutoff) delete notifiedMap[k];
+  });
+}
+
+function saveNotified() {
+  try {
+    pruneNotified();
+    localStorage.setItem(NOTIFIED_KEY, JSON.stringify(notifiedMap));
+  } catch (e) {
+    console.warn('Could not persist reminder state', e);
+  }
 }
 
 function checkReminders() {
   const now = Date.now();
+  let changed = false;
+
   state.columns.forEach(col => {
-    col.cards.forEach(card => {
-      if (!card.remind || !card.due) return;
-      const ts = cardDueTimestamp(card);
-      if (!ts) return;
-      // Fire if due time has passed but not more than 2 hours ago (avoid old spam)
-      if (now >= ts && now - ts < 2 * 60 * 60 * 1000) {
-        const key = `${card.id}-${card.due}-${card.dueTime || '09:00'}`;
-        if (notifiedKeys.has(key)) return;
-        notifiedKeys.add(key);
+    (col.cards || []).forEach(card => {
+      const res = evaluateReminder(card, now, notifiedMap, REMINDER_GRACE_MS);
+      if (!res) return;
+      if (res.markSeen) {
+        // Too old to alert (more than 24h overdue) — remember so it is not re-checked forever
+        notifiedMap[res.key] = now;
+        changed = true;
+        return;
+      }
+      if (res.fire) {
+        notifiedMap[res.key] = now;
+        changed = true;
         showSystemNotification(
-          card.title,
+          card.title || t('appName'),
           t('toastRemind'),
-          card.sound || 'chime1'
+          card.sound || 'chime1',
+          { tag: 'kanban-remind-' + card.id, requireInteraction: true }
         );
       }
     });
   });
+
+  if (changed) saveNotified();
 }
 
 function startReminderLoop() {
@@ -847,60 +1372,79 @@ function startReminderLoop() {
   reminderTimer = setInterval(checkReminders, 30000); // every 30s
 }
 
-function refreshSoundSelect() {
-  const sel = document.getElementById('card-sound');
-  if (!sel) return;
-  // Keep built-in options, append custom
-  const builtins = ['chime1', 'chime2', 'chime3', 'chime4', 'chime5'];
-  // Remove previous custom options
-  [...sel.options].forEach(opt => {
-    if (!builtins.includes(opt.value)) opt.remove();
-  });
-  Object.entries(settings.customSounds || {}).forEach(([id, info]) => {
-    const opt = document.createElement('option');
-    opt.value = id;
-    opt.textContent = info.name || id;
-    sel.appendChild(opt);
-  });
+// ---------- Settings panel / search helpers ----------
+function openSettings() {
+  const panel = document.getElementById('settings-panel');
+  const btn = document.getElementById('btn-settings');
+  panel.classList.remove('hidden');
+  btn.classList.add('active');
+  btn.setAttribute('aria-expanded', 'true');
+  document.getElementById('app').classList.add('panel-open');
 }
 
-function handleCustomSoundUpload(file) {
-  if (!file || !file.type.startsWith('audio/')) {
-    alert('لطفاً یک فایل صوتی انتخاب کنید');
-    return;
-  }
-  if (file.size > 400 * 1024) {
-    alert('حجم فایل باید کمتر از ۴۰۰ کیلوبایت باشد');
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = () => {
-    const id = 'custom_' + Date.now();
-    settings.customSounds = settings.customSounds || {};
-    settings.customSounds[id] = { name: file.name.replace(/\.[^.]+$/, ''), dataUrl: reader.result };
-    saveSettings();
-    refreshSoundSelect();
-    document.getElementById('card-sound').value = id;
-    showToast('صدای سفارشی اضافه شد');
-    playChime(id);
-  };
-  reader.readAsDataURL(file);
+function closeSettings() {
+  const panel = document.getElementById('settings-panel');
+  const btn = document.getElementById('btn-settings');
+  if (!panel || panel.classList.contains('hidden')) return;
+  panel.classList.add('hidden');
+  btn.classList.remove('active');
+  btn.setAttribute('aria-expanded', 'false');
+  document.getElementById('app').classList.remove('panel-open');
+}
+
+function toggleSettings() {
+  const panel = document.getElementById('settings-panel');
+  if (panel.classList.contains('hidden')) openSettings();
+  else closeSettings();
+}
+
+function closeSearch() {
+  const bar = document.getElementById('search-bar');
+  bar.classList.add('hidden');
+  searchQuery = '';
+  const input = document.getElementById('search-input');
+  if (input) input.value = '';
+  render();
+}
+
+// ---------- Service Worker ----------
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  swHadController = !!navigator.serviceWorker.controller;
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    // First install also fires controllerchange (clients.claim) — only reload when replacing an older SW
+    if (!swHadController || updateReloading) return;
+    const modal = document.getElementById('modal-overlay');
+    if (modal && !modal.classList.contains('hidden')) {
+      showToast('نسخه جدید آماده است؛ پس از بستن پنجره و ذخیره کارت، صفحه را تازه‌سازی کنید.');
+      return;
+    }
+    updateReloading = true;
+    showToast(t('updateReady'));
+    setTimeout(() => window.location.reload(), 1200);
+  });
+
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    swRegistration = reg;
+  }).catch(e => console.warn('Service worker registration failed', e));
 }
 
 // ---------- Events ----------
 function bindEvents() {
   document.getElementById('btn-add-column').addEventListener('click', addColumn);
-  document.getElementById('btn-settings').addEventListener('click', () => {
+  document.getElementById('btn-settings').addEventListener('click', toggleSettings);
+  document.getElementById('btn-close-settings').addEventListener('click', closeSettings);
+
+  // Close settings when clicking outside it
+  document.addEventListener('click', e => {
     const panel = document.getElementById('settings-panel');
-    const btn = document.getElementById('btn-settings');
-    panel.classList.remove('hidden');
-    btn.classList.add('active');
-    document.getElementById('app').classList.add('panel-open');
-  });
-  document.getElementById('btn-close-settings').addEventListener('click', () => {
-    document.getElementById('settings-panel').classList.add('hidden');
-    document.getElementById('btn-settings').classList.remove('active');
-    document.getElementById('app').classList.remove('panel-open');
+    if (!panel || panel.classList.contains('hidden')) return;
+    const target = e.target;
+    if (!(target instanceof Element)) return;
+    if (panel.contains(target)) return;
+    if (target.closest('#btn-settings')) return;
+    closeSettings();
   });
 
   document.getElementById('btn-search').addEventListener('click', () => {
@@ -909,17 +1453,10 @@ function bindEvents() {
     if (!bar.classList.contains('hidden')) {
       document.getElementById('search-input').focus();
     } else {
-      searchQuery = '';
-      document.getElementById('search-input').value = '';
-      render();
+      closeSearch();
     }
   });
-  document.getElementById('btn-close-search').addEventListener('click', () => {
-    document.getElementById('search-bar').classList.add('hidden');
-    searchQuery = '';
-    document.getElementById('search-input').value = '';
-    render();
-  });
+  document.getElementById('btn-close-search').addEventListener('click', closeSearch);
   document.getElementById('search-input').addEventListener('input', e => {
     searchQuery = e.target.value;
     render();
@@ -932,6 +1469,23 @@ function bindEvents() {
     if (e.target.id === 'modal-overlay') closeModal();
   });
 
+  // Escape closes dialogs; Tab stays inside the open modal
+  document.addEventListener('keydown', e => {
+    const overlay = document.getElementById('modal-overlay');
+    const modalOpen = overlay && !overlay.classList.contains('hidden');
+    if (e.key === 'Escape') {
+      if (modalOpen) { e.preventDefault(); closeModal(); return; }
+      const panel = document.getElementById('settings-panel');
+      if (panel && !panel.classList.contains('hidden')) { e.preventDefault(); closeSettings(); return; }
+      const bar = document.getElementById('search-bar');
+      if (bar && !bar.classList.contains('hidden')) { e.preventDefault(); closeSearch(); return; }
+    }
+    if (e.key === 'Tab' && modalOpen) {
+      const dialog = overlay.querySelector('.modal');
+      if (dialog) trapFocus(e, dialog);
+    }
+  });
+
   document.getElementById('btn-add-checkitem').addEventListener('click', () => {
     checklistItems.push({ text: '', done: false });
     renderChecklist();
@@ -940,6 +1494,7 @@ function bindEvents() {
   document.querySelectorAll('.label-chip').forEach(chip => {
     chip.addEventListener('click', () => {
       const label = chip.dataset.label;
+      if (!LABELS.includes(label)) return;
       if (selectedLabels.includes(label)) {
         selectedLabels = selectedLabels.filter(l => l !== label);
       } else {
@@ -952,9 +1507,11 @@ function bindEvents() {
   // Settings
   document.querySelectorAll('.lang-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      if (!LANGS.includes(btn.dataset.lang)) return;
       settings.lang = btn.dataset.lang;
       saveSettings();
       applyLanguage(settings.lang);
+      updateNotifStatusUI();
       render();
     });
   });
@@ -963,6 +1520,7 @@ function bindEvents() {
 
   document.querySelectorAll('.theme-swatch').forEach(btn => {
     btn.addEventListener('click', () => {
+      if (!THEMES.includes(btn.dataset.theme)) return;
       settings.theme = btn.dataset.theme;
       saveSettings();
       applyThemeAndMode();
@@ -971,8 +1529,14 @@ function bindEvents() {
 
   document.querySelectorAll('.cal-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      if (!CALENDARS.includes(btn.dataset.cal)) return;
       settings.calendar = btn.dataset.cal;
       saveSettings();
+      // If the modal is open, switch the visible date input accordingly
+      const overlay = document.getElementById('modal-overlay');
+      if (overlay && !overlay.classList.contains('hidden')) {
+        setupDueInputs(getDueValueFromInputs() || '');
+      }
       render();
     });
   });
@@ -982,42 +1546,76 @@ function bindEvents() {
     document.getElementById('import-file').click();
   });
   document.getElementById('import-file').addEventListener('change', e => {
-    if (e.target.files[0]) importData(e.target.files[0]);
+    const input = e.target;
+    const file = input.files && input.files[0];
+    if (file) {
+      importData(file);
+      // Reset so choosing the same file again fires "change"
+      input.value = '';
+    }
   });
   document.getElementById('btn-reset').addEventListener('click', resetData);
 
-  // Notifications
+  // Notifications & sounds
   document.getElementById('btn-request-notif')?.addEventListener('click', requestNotificationPermission);
   document.getElementById('btn-test-notif')?.addEventListener('click', testNotification);
+  document.getElementById('settings-sound')?.addEventListener('change', e => {
+    const val = e.target.value;
+    if (SAFE_ID_RE.test(val) && (BUILTIN_SOUNDS.includes(val) || settings.customSounds[val] || val.indexOf('custom_') === 0)) {
+      settings.notifSound = val;
+      saveSettings();
+    }
+  });
   document.getElementById('btn-preview-sound')?.addEventListener('click', () => {
     playChime(document.getElementById('card-sound').value || 'chime1');
+  });
+  document.getElementById('btn-preview-settings-sound')?.addEventListener('click', () => {
+    playChime(document.getElementById('settings-sound')?.value || settings.notifSound || 'chime1');
   });
   document.getElementById('btn-add-custom-sound')?.addEventListener('click', () => {
     document.getElementById('custom-sound-file').click();
   });
   document.getElementById('custom-sound-file')?.addEventListener('change', e => {
-    if (e.target.files[0]) handleCustomSoundUpload(e.target.files[0]);
-    e.target.value = '';
+    const input = e.target;
+    const file = input.files && input.files[0];
+    if (file) handleCustomSoundUpload(file);
+    input.value = '';
+  });
+
+  // Catch up on reminders when returning to the app (mobile browsers pause timers in background)
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) checkReminders();
   });
 }
 
 // ---------- Init ----------
-function init() {
+async function init() {
   loadAll();
   applyLanguage(settings.lang || 'fa');
   applyThemeAndMode();
-  watchSystemTheme();
   bindEvents();
   bindJalaliDateInput();
   render();
   updateNotifStatusUI();
-  refreshSoundSelect();
+  refreshSoundSelects();
   startReminderLoop();
-
-  // Service Worker
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+  registerServiceWorker();
+  try {
+    await initSounds();
+  } catch (e) {
+    console.warn('Sound initialization failed', e);
   }
+  refreshSoundSelects();
 }
+
+// Narrow bridge used by the cloud-sync layer; all remote data is sanitized before use.
+window.kanbanGetBoard = () => JSON.parse(JSON.stringify(state));
+window.kanbanApplyRemoteBoard = remoteState => {
+  const clean = window.KanbanLogic.sanitizeState(remoteState);
+  if (!clean) throw new Error('اطلاعات دریافتی از فضای ابری معتبر نیست.');
+  state = clean;
+  saveState();
+  render();
+};
 
 document.addEventListener('DOMContentLoaded', init);
