@@ -5,8 +5,8 @@
  * Firestore Security Rules are the actual access-control boundary.
  */
 window.KANBAN_FIREBASE_CONFIG = {
-  apiKey: "YOUR_FIREBASE_WEB_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  appId: "YOUR_FIREBASE_APP_ID"
+  apiKey: "AIzaSyA2CFpJ0z7L8s_8haqOZZP4wR-5NCv-b3k",
+  authDomain: "kanban-parsa.firebaseapp.com",
+  projectId: "kanban-parsa",
+  appId: "1:658080267453:web:450ac402765d797c3a4bd4"
 };
