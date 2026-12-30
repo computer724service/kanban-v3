@@ -1,8 +1,9 @@
-// ===== Kanban Service Worker (v9) =====
-const CACHE_NAME = 'kanban-v10';
+// ===== Kanban Parsa Service Worker (v13) =====
+// The CACHE_NAME is part of the release number on purpose: bumping it makes the browser install a brand-new
+// SW with a fresh precache (cache:'reload') and delete the old cache, which is the update path for every asset.
+const CACHE_NAME = 'kanban-v13';
 const APP_SHELL = './index.html';
 const ASSETS = [
-  './',
   './index.html',
   './styles.css',
   './logic.js',
@@ -21,7 +22,7 @@ const ASSETS = [
 self.addEventListener('install', e => {
   e.waitUntil(
     caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(ASSETS))
+      .then(cache => Promise.allSettled(ASSETS.map(a => cache.add(new Request(a, { cache: 'reload' })))))
       .then(() => self.skipWaiting())
   );
 });
@@ -36,13 +37,21 @@ self.addEventListener('activate', e => {
   );
 });
 
-/** Network first: always try to get the freshest HTML/JS/CSS; fall back to the cache offline. */
+/** HTML stays network-first: the freshest app shell is always attempted; the cache is the offline fallback. */
 async function networkFirst(request, cacheKey) {
   const cache = await caches.open(CACHE_NAME);
   try {
     const res = await fetch(request);
     if (res && res.ok && res.type === 'basic') {
       cache.put(cacheKey || request, res.clone()).catch(() => {});
+      return res;
+    }
+    // Server/proxy answered with an error (common with filtered or captive networks): use the cached copy if any.
+    const fallback = await cache.match(cacheKey || request, { ignoreSearch: true });
+    if (fallback) return fallback;
+    if (request.mode === 'navigate') {
+      const shell = await cache.match(APP_SHELL);
+      if (shell) return shell;
     }
     return res;
   } catch (err) {
@@ -88,7 +97,10 @@ self.addEventListener('fetch', e => {
   }
 
   if (path.endsWith('.js') || path.endsWith('.css') || path.endsWith('.json')) {
-    e.respondWith(networkFirst(request));
+    // Static code/styles: serve the cached copy instantly (repeat visits are no longer slow on mobile data) and
+    // refresh it in the background. A new release bumps CACHE_NAME, so the new SW precaches fresh copies and the
+    // page reloads once via controllerchange; that is how updates reach the user.
+    e.respondWith(staleWhileRevalidate(request));
     return;
   }
 

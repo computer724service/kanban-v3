@@ -1030,3 +1030,88 @@ textarea:focus-visible,
 .cloud-user { font-size:.85rem; overflow-wrap:anywhere; margin:8px 0; }
 .cloud-help { display:block; color:var(--text-muted); font-size:.75rem; line-height:1.8; margin-top:10px; }
 .cloud-account-group button:disabled { opacity:.55; cursor:not-allowed; }
+
+/* ===== v11 fixes: readability, touch targets, drag feedback, a11y ===== */
+.sr-only { position:absolute !important; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+.form-row-full { grid-column: 1 / -1; }
+.toast { display:flex; align-items:center; gap:10px; flex-wrap:wrap; max-width:min(92vw, 520px); border-radius:16px; text-align:center; justify-content:center; }
+.toast-action { background:rgba(255,255,255,.18); color:#fff; border:1px solid rgba(255,255,255,.55); border-radius:10px; padding:8px 14px; min-height:40px; font:inherit; font-weight:600; cursor:pointer; }
+.toast-action:hover { background:rgba(255,255,255,.3); }
+.card.dragging-source { opacity:.65; outline:2px dashed var(--accent); outline-offset:2px; touch-action:none; }
+.column.drag-over { outline:3px dashed var(--accent); outline-offset:-3px; background:rgba(59,130,246,.07); }
+.column-cards.drag-over { background:rgba(59,130,246,.07); }
+/* Contrast: white text on the primary colour was fine, but muted text needs stronger tones.
+   Darken muted text so it reaches >= 4.5:1 on white / light backgrounds. */
+:root { --text-muted: #475569; }
+[data-mode="dark"] { --text-muted: #cbd5e1; }
+.card-title, .card-desc, .card-meta, .column-count, .app-version, .cloud-help, .cloud-divider, .due-hint, .setting-group label, .notif-status { color: inherit; }
+.card-title { color: var(--text); }
+.card-desc, .card-meta, .column-title, .app-version, .due-hint, .cloud-help, .cloud-divider { color: var(--text-muted); }
+.column-header { color: var(--text); }
+.column-count { background: var(--primary); color: #fff; }
+[data-mode="dark"] .column-count { color: #0f172a; }
+[data-theme="ocean"] .column-count { color: #fff; }
+[data-themed] .column-count { color: #fff; }
+.cloud-status[data-state="success"] { color: #166534; }
+[data-mode="dark"] .cloud-status[data-state="success"] { color: #86efac; }
+[data-mode="dark"] .cloud-status[data-state="warning"] { color: #fcd34d; }
+[data-mode="dark"] .cloud-status[data-state="error"] { color: #fca5a5; }
+[data-mode="dark"] .cloud-status[data-state="warning"] { background: rgba(245,158,11,.16); }
+[data-mode="dark"] .cloud-status[data-state="error"] { background: rgba(220,38,38,.18); }
+/* Touch: inputs >= 16px stop iOS/Android zoom on focus, buttons >= 44px are easy to hit */
+input, select, textarea { font-size: 16px !important; }
+@media (min-width: 900px) { input, select, textarea { font-size: 1rem !important; } }
+@media (pointer: coarse) {
+  .btn-icon, .hamburger-btn, .btn-primary, .btn-secondary, .btn-danger-outline, .label-chip, .lang-btn, .cal-btn, .theme-swatch, .toast-action { min-height: 44px; min-width: 44px; }
+  .card { min-height: 56px; }
+  select, input[type="text"], input[type="email"], input[type="password"], input[type="date"], input[type="time"], textarea { min-height: 44px; }
+}
+
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .card:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#settings-panel[aria-modal="true"] { box-shadow: -8px 0 32px rgba(0,0,0,.18); }
+@media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* v11: cloud status states, retry, in-app browser notice */
+.cloud-status[data-state="error"] { color: #b42318; font-weight: 600; }
+.cloud-status[data-state="success"] { color: #067647; }
+.cloud-status[data-state="warning"] { color: #93370d; }
+[data-mode="dark"] .cloud-status[data-state="error"] { color: #fda29b; }
+[data-mode="dark"] .cloud-status[data-state="success"] { color: #75e0a7; }
+[data-mode="dark"] .cloud-status[data-state="warning"] { color: #fec84b; }
+.cloud-retry { margin: 0 0 10px; min-height: 44px; }
+.cloud-notice { border: 1px solid #fec84b; background: #fffaeb; color: #7a2e0e; border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; font-size: 0.92rem; }
+[data-mode="dark"] .cloud-notice { background: #3b2f10; color: #fec84b; border-color: #93370d; }
+.cloud-notice p { margin: 0 0 8px; }
+.cloud-auth-form.is-busy, #cloud-auth-form.is-busy { opacity: 0.75; }
+#cloud-auth-form button:disabled { cursor: progress; opacity: 0.7; }
+#cloud-retry.hidden { display: none; }
+
+/* v11 fix (dark-mode test): in dark mono theme the column counter was dark text on dark background (1.0 contrast) */
+[data-mode="dark"] .column-count,
+[data-mode="dark"][data-theme="mono"] .column-count { background: #cbd5e1; color: #0f172a; }
+
+/* ===== v12 additions ===== */
+.banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin: 10px 14px 0; padding: 10px 12px; border-radius: 12px; font-size: 0.92rem; line-height: 1.7;
+}
+.offline-banner { background: #fff7e6; color: #7a3d00; border: 1px solid #f0b45a; }
+.inapp-banner { background: #eef6ff; color: #123a63; border: 1px solid #9cc4ee; }
+[data-mode="dark"] .offline-banner { background: #3a2a0a; color: #ffd591; border-color: #8a5a12; }
+[data-mode="dark"] .inapp-banner { background: #12283f; color: #cfe4ff; border-color: #2a5a8a; }
+.is-offline #btn-add-column { opacity: 0.85; }
+.search-empty {
+  grid-column: 1 / -1; text-align: center; padding: 22px 12px; border-radius: 12px;
+  background: var(--surface, #fff); color: var(--text-muted); border: 1px dashed #94a3b8; font-size: 0.95rem;
+}
+@media (pointer: coarse) {
+  .theme-toggle-btn { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
+  .btn-add-card, .btn-delete-col { min-height: 44px; min-width: 44px; }
+  .column-title { min-height: 44px; }
+  .card { padding-top: 12px; padding-bottom: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+  *, *::before, *::after { animation-iteration-count: 1 !important; }
+}
+.cloud-sdk-note { font-size: 0.88rem; }

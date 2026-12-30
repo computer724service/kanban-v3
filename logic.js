@@ -1,4 +1,4 @@
-/* ===== Kanban v9 - Pure logic (shared by app.js and Node tests) ===== */
+/* ===== Kanban Parsa v13 - Pure logic (shared by app.js, cloud sync and Node tests) ===== */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -29,6 +29,20 @@
   const MAX_CUSTOM_SOUND_BYTES = 400 * 1024;
   const REMINDER_GRACE_MS = 24 * 60 * 60 * 1000;
   const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+  const SAFE_UID_RE = /^[A-Za-z0-9_-]{4,90}$/;
+  const SYNC_SCHEMA_VERSION = 13;
+  const TOMBSTONE_TTL_MS = 60 * 24 * 60 * 60 * 1000;
+  // Hard limits so a hostile/corrupt cloud doc, import file or paste cannot freeze the board or blow storage.
+  const LIMITS = {
+    columnTitle: 200,
+    title: 300,
+    desc: 10000,
+    checklistItem: 500,
+    checklistItems: 200,
+    cardsPerColumn: 1000,
+    columns: 100,
+    labels: 5
+  };
 
   function isPlainObject(v) {
     return v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -46,6 +60,37 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  // ---------- Identity & timestamps ----------
+  function makeUid(prefix) {
+    let rnd = '';
+    try {
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        rnd = crypto.randomUUID().replace(/-/g, '');
+      }
+    } catch (e) { rnd = ''; }
+    if (!rnd) {
+      rnd = Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+    }
+    return (prefix || '') + rnd.slice(0, 40);
+  }
+
+  function isSafeUid(v) {
+    return typeof v === 'string' && SAFE_UID_RE.test(v);
+  }
+
+  function toNonNegInt(v, fallback) {
+    const n = typeof v === 'number' ? v : (typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+  }
+
+  /** Deterministic JSON (sorted object keys) used for equality checks and tie-breaks. */
+  function stableStringify(value) {
+    if (value === null || typeof value !== 'object') return JSON.stringify(value === undefined ? null : value);
+    if (Array.isArray(value)) return '[' + value.map(stableStringify).join(',') + ']';
+    const keys = Object.keys(value).sort();
+    return '{' + keys.map(k => JSON.stringify(k) + ':' + stableStringify(value[k])).join(',') + '}';
   }
 
   // ---------- Digits ----------
@@ -165,9 +210,18 @@
     let s = toEnDigits(raw == null ? '' : raw).trim();
     if (!s) return '';
     if (/[\/\-.\s]/.test(s)) {
-      // Preserve groups such as 1405/7/3 instead of flattening them into 140573
       const cleaned = s.replace(/[^\d\/\-.\s]/g, '').replace(/[\-.\s]+/g, '/').replace(/\/+/g, '/').replace(/^\/+/, '');
       const parts = cleaned.split('/').slice(0, 3);
+      // A complete 4-digit year followed by a slash is either auto-inserted (typing digit by digit)
+      // or a full date pasted/typed: regroup all digits so the 7th and 8th digits keep landing in the day part.
+      // (Without this, typing 14050713 left the value at 1405/07 and swallowed the last two digits.)
+      if (parts[0].length === 4 && parts.slice(1).some(p => p.length > 0)) {
+        if (parts.length >= 3 && parts[1].length <= 1) {
+          // "1405/7/3" style input: pad month/day to two digits
+          return toFaDigits([parts[0], parts[1].padStart(2, '0'), parts[2].slice(0, 2).padStart(2, '0')].join('/'));
+        }
+        return formatJalaliTyping(parts.join(''));
+      }
       const out = parts.map((p, i) => p.slice(0, i === 0 ? 4 : 2));
       return toFaDigits(out.join('/'));
     }
@@ -210,77 +264,174 @@
     return n;
   }
 
+  function legacyCardUid(id) { return 'legacy_c_' + id; }
+  function legacyColUid(id) { return 'legacy_col_' + id; }
+  function lockedColUid(key) { return 'locked_' + key; }
+
+  function sanitizeTimestamp(v) {
+    return toNonNegInt(v, 0);
+  }
+
   function sanitizeCard(raw, fallbackId) {
     const rawCard = isPlainObject(raw) ? raw : {};
     const checklist = Array.isArray(rawCard.checklist)
-      ? rawCard.checklist.filter(isPlainObject).map(i => ({
-          text: typeof i.text === 'string' ? i.text : String(i.text == null ? '' : i.text),
+      ? rawCard.checklist.filter(isPlainObject).slice(0, LIMITS.checklistItems).map(i => ({
+          text: (typeof i.text === 'string' ? i.text : String(i.text == null ? '' : i.text)).slice(0, LIMITS.checklistItem),
           done: !!i.done
         }))
       : [];
     const labels = Array.isArray(rawCard.labels)
       ? Array.from(new Set(rawCard.labels.filter(l => LABELS.includes(l))))
       : [];
-    return {
-      id: toPosInt(rawCard.id, fallbackId),
-      title: typeof rawCard.title === 'string' ? rawCard.title : String(rawCard.title == null ? '' : rawCard.title),
-      desc: typeof rawCard.desc === 'string' ? rawCard.desc : String(rawCard.desc == null ? '' : rawCard.desc),
+    const id = toPosInt(rawCard.id, fallbackId);
+    const uid = isSafeUid(rawCard.uid) ? rawCard.uid : legacyCardUid(id);
+    const updatedAt = sanitizeTimestamp(rawCard.updatedAt);
+    const createdAt = toNonNegInt(rawCard.createdAt, updatedAt || id);
+    const card = {
+      id,
+      uid,
+      title: (typeof rawCard.title === 'string' ? rawCard.title : String(rawCard.title == null ? '' : rawCard.title)).slice(0, LIMITS.title),
+      desc: (typeof rawCard.desc === 'string' ? rawCard.desc : String(rawCard.desc == null ? '' : rawCard.desc)).slice(0, LIMITS.desc),
       priority: PRIORITIES.includes(rawCard.priority) ? rawCard.priority : 'medium',
       due: isValidIsoDate(rawCard.due) ? rawCard.due : '',
       dueTime: normalizeTime(rawCard.dueTime, '09:00'),
       remind: !!rawCard.remind,
       sound: (typeof rawCard.sound === 'string' && SAFE_ID_RE.test(rawCard.sound)) ? rawCard.sound : 'chime1',
       labels,
-      checklist
+      checklist,
+      createdAt,
+      order: toNonNegInt(rawCard.order, createdAt),
+      updatedAt
     };
+    // Time of the last move between columns (kept separately so a concurrent edit and move merge cleanly).
+    const movedAt = toNonNegInt(rawCard.movedAt, 0);
+    if (movedAt > 0) card.movedAt = movedAt;
+    if (rawCard.deleted === true) {
+      card.deleted = true;
+      // A deleted card never carries content (keeps tombstones tiny and private).
+      card.title = '';
+      card.desc = '';
+      card.checklist = [];
+      card.labels = [];
+      card.due = '';
+      card.remind = false;
+    }
+    return card;
   }
 
   function sanitizeColumnTitle(v) {
-    return typeof v === 'string' ? v : String(v == null ? '' : v);
+    return (typeof v === 'string' ? v : String(v == null ? '' : v)).slice(0, LIMITS.columnTitle);
+  }
+
+  function sanitizeColumn(rawCol, ctx) {
+    const rawKey = typeof rawCol.key === 'string' && /^[a-z0-9_-]{1,32}$/.test(rawCol.key) ? rawCol.key : '';
+    const isLockedDef = LOCKED_COLUMNS.some(d => d.key === rawKey) || (!!rawCol.locked && [1, 2, 3].includes(toPosInt(rawCol.id, null)));
+    const rawId = toPosInt(rawCol.id, null);
+    let uid;
+    if (rawKey) uid = lockedColUid(rawKey);
+    else if (isSafeUid(rawCol.uid)) uid = rawCol.uid;
+    else uid = legacyColUid(rawId == null ? 0 : rawId);
+    if (rawKey) {
+      // keyed columns always use their canonical locked uid
+      uid = lockedColUid(rawKey);
+    }
+    const updatedAt = sanitizeTimestamp(rawCol.updatedAt);
+    const createdAt = toNonNegInt(rawCol.createdAt, rawId || updatedAt || 0);
+    const rawCards = Array.isArray(rawCol.cards) ? rawCol.cards.filter(isPlainObject).slice(0, LIMITS.cardsPerColumn) : [];
+    const col = {
+      id: rawId == null ? null : rawId,
+      uid,
+      key: rawKey,
+      stage: toPosInt(rawCol.stage, null),
+      locked: !!rawCol.locked || !!rawKey && LOCKED_COLUMNS.some(d => d.key === rawKey),
+      title: sanitizeColumnTitle(rawCol.title),
+      createdAt,
+      order: toNonNegInt(rawCol.order, createdAt),
+      updatedAt,
+      cards: rawCards.map(c => sanitizeCard(c, null))
+    };
+    if (rawCol.deleted === true) {
+      col.deleted = true;
+      col.cards = [];
+      col.title = '';
+    }
+    return col;
   }
 
   /**
-   * Validate + repair persisted/imported board state.
+   * Validate + repair persisted/imported/cloud board state.
+   * Keeps sync metadata (uid, updatedAt, deletion tombstones) so devices can merge later.
    * Returns a clean state object or null if the structure is unusable.
    */
-  function sanitizeState(raw) {
+  function sanitizeState(raw, options) {
     if (!isPlainObject(raw) || !Array.isArray(raw.columns)) return null;
-    const rawCols = raw.columns.filter(isPlainObject);
+    const opts = isPlainObject(options) ? options : {};
+    const now = typeof opts.now === 'number' ? opts.now : Date.now();
+    const rawCols = raw.columns.filter(isPlainObject).slice(0, LIMITS.columns);
     if (rawCols.length === 0) return null;
 
     const usedColIds = new Set();
-    const usedCardIds = new Set();
+    const usedColUids = new Set();
     const columns = [];
 
     for (const rawCol of rawCols) {
-      let colId = toPosInt(rawCol.id, null);
-      if (colId == null || usedColIds.has(colId)) colId = nextFreeId(usedColIds, 1);
-      usedColIds.add(colId);
-
-      const rawKey = typeof rawCol.key === 'string' && /^[a-z0-9_-]{1,32}$/.test(rawCol.key) ? rawCol.key : '';
-      const rawCards = Array.isArray(rawCol.cards) ? rawCol.cards.filter(isPlainObject) : [];
-      const cards = [];
-      for (const rawCard of rawCards) {
-        let cardId = toPosInt(rawCard.id, null);
-        if (cardId == null || usedCardIds.has(cardId)) cardId = nextFreeId(usedCardIds, 1);
-        usedCardIds.add(cardId);
-        const cleanCard = sanitizeCard(rawCard, cardId);
-        cleanCard.id = cardId; // enforce the de-duplicated id (sanitizeCard would re-read a duplicate raw id)
-        cards.push(cleanCard);
+      let col = sanitizeColumn(rawCol);
+      if (usedColUids.has(col.uid)) {
+        // Duplicate column uid (corrupt data): keep the second one under a fresh uid.
+        col.uid = makeUid('col_');
       }
+      usedColUids.add(col.uid);
 
-      columns.push({
-        id: colId,
-        key: rawKey,
-        stage: toPosInt(rawCol.stage, null),
-        locked: !!rawCol.locked,
-        title: sanitizeColumnTitle(rawCol.title),
-        cards
-      });
+      columns.push(col);
     }
 
-    const state = { columns, nextId: 1 };
+    // Cards must be unique across the whole board, matched by uid only (no column scoping).
+    // When the same uid appears twice, the copy with the newer updatedAt wins; equal timestamps keep the first
+    // occurrence (global first occurrence, deterministic for corrupt input).
+    const bestCard = new Map();
+    columns.forEach(col => col.cards.forEach(c => {
+      if (!bestCard.has(c.uid)) { bestCard.set(c.uid, c); return; }
+      const prev = bestCard.get(c.uid);
+      if ((c.updatedAt || 0) > (prev.updatedAt || 0)) bestCard.set(c.uid, c);
+    }));
+    columns.forEach(col => { col.cards = col.cards.filter(c => bestCard.get(c.uid) === c); });
+
+    const state = { columns, nextId: 1, schemaVersion: SYNC_SCHEMA_VERSION };
     ensureLockedColumns(state);
+
+    // Drop expired tombstones (keeps the board and the cloud document small).
+    // Skipped while merging so a recently deleted item can never be "resurrected" by an older copy.
+    if (opts.prune !== false) {
+      const cutoff = now - TOMBSTONE_TTL_MS;
+      state.columns.forEach(col => {
+        if (col.deleted) return;
+        col.cards = col.cards.filter(c => !(c.deleted && c.updatedAt && c.updatedAt < cutoff));
+      });
+      state.columns = state.columns.filter(col => !(col.deleted && col.updatedAt && col.updatedAt < cutoff));
+    }
+
+    assignIds(state);
+    return state;
+  }
+
+  /** Assign stable numeric ids (kept when free, newly allocated on collision) and nextId. */
+  function assignIds(state) {
+    const usedColIds = new Set();
+    const usedCardIds = new Set();
+    state.columns.forEach(col => {
+      if (col.locked && col.key) {
+        const def = LOCKED_COLUMNS.find(d => d.key === col.key);
+        if (def) col.id = def.id;
+      }
+      if (col.id == null || usedColIds.has(col.id)) col.id = nextFreeId(usedColIds, 1);
+      usedColIds.add(col.id);
+    });
+    state.columns.forEach(col => {
+      col.cards.forEach(card => {
+        if (card.id == null || usedCardIds.has(card.id)) card.id = nextFreeId(usedCardIds, 1);
+        usedCardIds.add(card.id);
+      });
+    });
     state.nextId = computeNextId(state);
     return state;
   }
@@ -290,61 +441,63 @@
     if (!state || !Array.isArray(state.columns)) return;
     const matched = new Map();
 
-    // 1) Match classic columns by key, then by legacy locked id
+    // 1) Match classic columns by key, then by legacy locked id, then by uid
     LOCKED_COLUMNS.forEach(def => {
-      const col = state.columns.find(c => c && c.key === def.key);
+      if (matched.has(def.key)) return;
+      const col = state.columns.find(c => c && c.key === def.key && !matched.has(c.key));
       if (col) matched.set(def.key, col);
     });
     LOCKED_COLUMNS.forEach(def => {
       if (matched.has(def.key)) return;
       const taken = new Set(matched.values());
-      const col = state.columns.find(c => c && !taken.has(c) && c.locked && c.id === def.id);
+      const col = state.columns.find(c => c && !taken.has(c) && c.uid === lockedColUid(def.key) && !c.deleted);
+      if (col) matched.set(def.key, col);
+    });
+    LOCKED_COLUMNS.forEach(def => {
+      if (matched.has(def.key)) return;
+      const taken = new Set(matched.values());
+      const col = state.columns.find(c => c && !taken.has(c) && c.locked && c.id === def.id && !c.key);
       if (col) matched.set(def.key, col);
     });
 
-    // 2) Move non-locked columns away from reserved ids 1..3
-    const reserved = new Set(LOCKED_COLUMNS.map(d => d.id));
-    const lockedSet = new Set(matched.values());
-    state.columns.forEach(col => {
-      if (!col || lockedSet.has(col)) return;
-      if (reserved.has(col.id)) {
-        const used = new Set(state.columns.map(c => c && c.id));
-        col.id = nextFreeId(used, 4);
-      }
-    });
-
-    // 3) Fix or create locked columns
+    // 2) Locked columns that were deleted on another device stay deleted only if a tombstone exists;
+    //    otherwise they are recreated so the board is always usable.
     LOCKED_COLUMNS.forEach(def => {
       let col = matched.get(def.key);
       if (!col) {
-        col = { id: def.id, key: def.key, stage: def.stage, locked: true, title: '', cards: [] };
+        col = {
+          id: def.id, uid: lockedColUid(def.key), key: def.key, stage: def.stage, locked: true, title: '',
+          createdAt: 0, order: 0, updatedAt: 0, cards: []
+        };
         state.columns.push(col);
         matched.set(def.key, col);
       }
+      delete col.deleted;
       col.id = def.id;
+      col.uid = lockedColUid(def.key);
       col.key = def.key;
       col.stage = def.stage;
       col.locked = true;
       if (!Array.isArray(col.cards)) col.cards = [];
     });
 
-    // 4) Make remaining ids unique (locked columns are handled first)
-    const ordered = LOCKED_COLUMNS.map(d => matched.get(d.key))
-      .concat(state.columns.filter(c => !matched.size || ![...matched.values()].includes(c)));
-    const seen = new Set();
-    ordered.forEach(col => {
-      if (!col) return;
-      if (!Number.isInteger(col.id) || col.id < 1 || seen.has(col.id)) {
-        col.id = nextFreeId(seen, 1);
-      }
-      seen.add(col.id);
+    // 3) Stable deterministic ordering inside every column (order, then uid)
+    state.columns.forEach(col => {
+      if (!Array.isArray(col.cards)) col.cards = [];
+      col.cards.sort((a, b) => (a.order - b.order) || (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0));
     });
 
-    // 5) Stable sort: locked stages first, then custom columns by id
+    // 4) Stable sort: locked stages first, then custom columns by (order, uid)
     state.columns.sort((a, b) => {
-      const sa = a.locked ? (a.stage || 99) : 1000 + (a.id || 0);
-      const sb = b.locked ? (b.stage || 99) : 1000 + (b.id || 0);
-      return sa - sb;
+      const sa = a.locked ? (a.stage || 99) : 1e15 + (a.order || 0);
+      const sb = b.locked ? (b.stage || 99) : 1e15 + (b.order || 0);
+      if (sa !== sb) return sa - sb;
+      return a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0;
+    });
+
+    // 5) Custom columns keep their uid; locked columns use the canonical uid (already set)
+    state.columns.forEach(col => {
+      if (!col.locked && !isSafeUid(col.uid)) col.uid = makeUid('col_');
     });
   }
 
@@ -363,6 +516,172 @@
       });
     }
     return max + 1;
+  }
+
+  // ---------- Board helpers (UI-facing) ----------
+  function activeColumns(state) {
+    return (state && Array.isArray(state.columns) ? state.columns : []).filter(c => c && !c.deleted);
+  }
+  function activeCards(col) {
+    return (col && Array.isArray(col.cards) ? col.cards : []).filter(c => c && !c.deleted);
+  }
+  function findCard(state, cardId) {
+    for (const col of (state && state.columns) || []) {
+      if (!col || col.deleted) continue;
+      const card = (col.cards || []).find(c => c && !c.deleted && c.id === cardId);
+      if (card) return { column: col, card };
+    }
+    return null;
+  }
+
+  // ---------- Cloud merge (per card / per column, last-writer-wins with tombstones) ----------
+  function normalizeForMerge(raw) {
+    return sanitizeState(raw, { prune: false });
+  }
+
+  function newerVersion(localItem, remoteItem) {
+    const lt = localItem.updatedAt || 0;
+    const rt = remoteItem.updatedAt || 0;
+    if (lt !== rt) return lt > rt ? localItem : remoteItem;
+    // Same timestamp: deterministic tie-break so both devices converge to the same result.
+    return stableStringify(localItem) >= stableStringify(remoteItem) ? localItem : remoteItem;
+  }
+
+  /**
+   * Merge two board states (this device + cloud/other device) without losing unrelated work.
+   * - Cards and columns are matched by uid; the newer updatedAt wins.
+   * - Deletions travel as tombstones (deleted: true) so a delete on one device is not undone by the other.
+   * - Result is deterministic: merging A+B or B+A gives the same board.
+   */
+  function mergeStates(localRaw, remoteRaw) {
+    const local = normalizeForMerge(localRaw);
+    const remote = normalizeForMerge(remoteRaw);
+    if (!local) return remote;
+    if (!remote) return local;
+
+    // Columns: merge headers by uid (newer updatedAt wins, deterministic tie-break).
+    const cols = new Map();
+    const addColumns = st => st.columns.forEach(c => {
+      const cur = cols.get(c.uid);
+      if (!cur) { cols.set(c.uid, { ...c, cards: [] }); return; }
+      const winner = newerVersion(cur, c);
+      cols.set(c.uid, { ...winner, cards: [] });
+    });
+    addColumns(local);
+    addColumns(remote);
+
+    // Cards: merged globally by uid, NOT per column. A card that moved columns on one device exists in
+    // two different columns with different timestamps; per-column merging would let the stale copy
+    // resurrect in the old column. Instead we pick:
+    //   content = the copy with the newer updatedAt (deterministic tie-break),
+    //   location = the copy whose move is newest (movedAt, falling back to updatedAt); ties by uid order.
+    const occurrences = new Map(); // card uid -> { card, colUid, moved, moveTs, upd }
+    const consider = (state) => {
+      state.columns.forEach(col => {
+        col.cards.forEach(card => {
+          const hasMove = (card.movedAt || 0) > 0;
+          const moveTs = hasMove ? card.movedAt : 0;
+          const upd = card.updatedAt || 0;
+          const cur = occurrences.get(card.uid);
+          if (!cur) {
+            occurrences.set(card.uid, { card, colUid: col.uid, moved: hasMove, moveTs, upd });
+            return;
+          }
+          const cardWinner = newerVersion(cur.card, card);
+          let locCol = cur.colUid;
+          let moved = cur.moved;
+          let bestMove = cur.moveTs;
+          if (hasMove) {
+            // A real move always beats a copy that was only edited elsewhere (even if the edit is newer).
+            if (!cur.moved || moveTs > cur.moveTs || (moveTs === cur.moveTs && col.uid > cur.colUid)) locCol = col.uid;
+            moved = true;
+            bestMove = Math.max(cur.moveTs, moveTs);
+          } else if (!cur.moved) {
+            // Legacy / never-moved copies: the newer copy decides where the card lives.
+            if (upd > cur.upd || (upd === cur.upd && col.uid > cur.colUid)) locCol = col.uid;
+          }
+          occurrences.set(card.uid, { card: cardWinner, colUid: locCol, moved, moveTs: bestMove, upd: Math.max(cur.upd, upd) });
+        });
+      });
+    };
+    consider(local);
+    consider(remote);
+
+    const byUid = new Map(Array.from(cols.values()).map(c => [c.uid, c]));
+    occurrences.forEach(o => {
+      const col = byUid.get(o.colUid);
+      if (!col || col.deleted) return;
+      // Keep the move timestamp on the merged card so the known location travels to every device.
+      if (o.moved) o.card.movedAt = Math.max(o.moveTs, o.card.movedAt || 0);
+      col.cards.push(o.card);
+    });
+    // Rescue live cards whose winning location was a deleted column (e.g. delete column on one device, move/edit on other).
+    occurrences.forEach(o => {
+      const col = byUid.get(o.colUid);
+      if (col && !col.deleted) return;
+      if (o.card.deleted) return;
+      const firstLive = Array.from(cols.values()).find(c => !c.deleted);
+      if (firstLive) firstLive.cards.push(o.card);
+    });
+
+    const columns = Array.from(cols.values()).map(c => {
+      if (c.deleted) return { ...c, cards: [] };
+      return c;
+    });
+
+    const merged = { columns, nextId: 1, schemaVersion: SYNC_SCHEMA_VERSION };
+    ensureLockedColumns(merged);
+    assignIds(merged);
+    return merged;
+  }
+
+  /** True when two states describe exactly the same board (used to skip redundant renders/writes). */
+  function statesEqual(a, b) {
+    if (!a || !b) return false;
+    try { return stableStringify(normalizeForMerge(a)) === stableStringify(normalizeForMerge(b)); }
+    catch (e) { return false; }
+  }
+
+  /** Strip tombstones that are no longer needed (older than TTL). */
+  function pruneTombstones(state, now) {
+    const t = typeof now === 'number' ? now : Date.now();
+    const cutoff = t - TOMBSTONE_TTL_MS;
+    if (!state || !Array.isArray(state.columns)) return state;
+    state.columns.forEach(col => {
+      if (!Array.isArray(col.cards)) return;
+      col.cards = col.cards.filter(c => !(c.deleted && c.updatedAt && c.updatedAt < cutoff));
+    });
+    state.columns = state.columns.filter(col => !(col.deleted && col.updatedAt && col.updatedAt < cutoff));
+    return state;
+  }
+
+  function createCard(overrides) {
+    const t = typeof overrides === 'object' && overrides && typeof overrides.now === 'number' ? overrides.now : Date.now();
+    const base = {
+      id: 0, uid: makeUid('c_'), title: '', desc: '', priority: 'medium', due: '', dueTime: '09:00',
+      remind: false, sound: 'chime1', labels: [], checklist: [], createdAt: t, order: t, updatedAt: t
+    };
+    if (isPlainObject(overrides)) {
+      const o = { ...overrides };
+      delete o.now;
+      return { ...base, ...o };
+    }
+    return base;
+  }
+
+  function createColumn(overrides) {
+    const t = typeof overrides === 'object' && overrides && typeof overrides.now === 'number' ? overrides.now : Date.now();
+    const base = { id: 0, uid: makeUid('col_'), key: '', stage: null, locked: false, title: '', createdAt: t, order: t, updatedAt: t, cards: [] };
+    if (isPlainObject(overrides)) {
+      const o = { ...overrides };
+      delete o.now;
+      return { ...base, ...o };
+    }
+    return base;
+  }
+
+  function sortKeyNewest(items) {
+    return items.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   }
 
   // ---------- Settings sanitizing ----------
@@ -473,14 +792,17 @@
 
   return {
     LABELS, PRIORITIES, THEMES, MODES, CALENDARS, LANGS, BUILTIN_SOUNDS,
-    LOCKED_COLUMNS, DEFAULT_SETTINGS, MAX_CUSTOM_SOUND_BYTES, REMINDER_GRACE_MS,
-    SAFE_ID_RE,
+    LOCKED_COLUMNS, DEFAULT_SETTINGS, MAX_CUSTOM_SOUND_BYTES, REMINDER_GRACE_MS, LIMITS,
+    SAFE_ID_RE, SAFE_UID_RE, SYNC_SCHEMA_VERSION, TOMBSTONE_TTL_MS,
+    makeUid, isSafeUid, toNonNegInt, stableStringify,
     isPlainObject, escapeHtml,
     toFaDigits, toEnDigits,
     toJalali, toGregorian, isJalaliLeapYear, jalaliMonthLength,
     isValidJalaliDate, isValidIsoDate, jalaliToIso, isoToJalali, isoToJalaliStr,
     formatJalaliTyping, jalaliStrToIso, normalizeTime,
-    sanitizeCard, sanitizeState, ensureLockedColumns, computeNextId,
+    sanitizeCard, sanitizeColumn, sanitizeState, ensureLockedColumns, computeNextId, assignIds,
+    activeColumns, activeCards, findCard, mergeStates, statesEqual, pruneTombstones,
+    createCard, createColumn, legacyCardUid, legacyColUid, lockedColUid,
     sanitizeCustomSounds, sanitizeSettings, parseBackup,
     cardDueTimestamp, reminderKey, evaluateReminder
   };

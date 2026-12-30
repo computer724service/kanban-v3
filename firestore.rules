@@ -1,8 +1,11 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{userId}/kanban/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    // Only the single board document each user owns is readable/writable, and only by that signed-in user.
+    // Nothing else under /users is exposed (no listing, no other users' data, no other document names).
+    match /users/{userId}/kanban/board {
+      allow get, create, update: if request.auth != null && request.auth.uid == userId;
+      allow delete: if false;
     }
   }
 }
