@@ -1,10 +1,44 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Only the single board document each user owns is readable/writable, and only by that signed-in user.
-    // Nothing else under /users is exposed (no listing, no other users' data, no other document names).
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isOwner(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    // Shape of a board document written by the app (v13 or v14). Anything else is refused,
+    // so a buggy or malicious client cannot use the board as free storage or plant extra fields.
+    function boardShapeOk(d) {
+      return d.keys().hasAll(['state', 'schemaVersion', 'clientId', 'clientUpdatedAt', 'updatedAt'])
+        && d.keys().hasOnly(['state', 'schemaVersion', 'clientId', 'clientUpdatedAt', 'updatedAt'])
+        && d.schemaVersion is int
+        && d.schemaVersion >= 13 && d.schemaVersion <= 14
+        && d.clientId is string
+        && d.clientId.size() >= 8 && d.clientId.size() <= 64
+        && d.clientUpdatedAt is int
+        && d.clientUpdatedAt >= 0 && d.clientUpdatedAt < 4102444800000
+        && d.updatedAt == request.time
+        && d.state is map
+        && d.state.keys().hasAll(['columns', 'nextId', 'schemaVersion'])
+        && d.state.keys().hasOnly(['columns', 'nextId', 'schemaVersion'])
+        && d.state.schemaVersion is int
+        && d.state.schemaVersion >= 10 && d.state.schemaVersion <= 14
+        && d.state.nextId is int
+        && d.state.nextId >= 0 && d.state.nextId <= 1000000000
+        && d.state.columns is list
+        && d.state.columns.size() <= 100;
+    }
+
+    // Each signed-in user owns exactly one document: /users/{uid}/kanban/board
+    // No listing, no other users' data, no other document names, never deletable.
     match /users/{userId}/kanban/board {
-      allow get, create, update: if request.auth != null && request.auth.uid == userId;
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && boardShapeOk(request.resource.data);
+      allow update: if isOwner(userId) && boardShapeOk(request.resource.data);
       allow delete: if false;
     }
   }

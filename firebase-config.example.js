@@ -1,5 +1,5 @@
 /*
- * Kanban Parsa v13 Firebase configuration template.
+ * Kanban Parsa v14 Firebase configuration template.
  * Copy this file to firebase-config.js and paste your Firebase Web App config.
  * Never put service-account/private keys here. Web config is public by design;
  * Firestore Security Rules are the actual access-control boundary.

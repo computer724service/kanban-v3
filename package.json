@@ -1,14 +1,15 @@
 {
   "name": "kanban-parsa",
-  "version": "13.0.0",
+  "version": "14.0.0",
   "private": true,
-  "description": "Kanban Parsa PWA (v13) — offline board with Jalali dates, reminders, accessible UI and merge-based cloud sync",
+  "description": "Kanban Parsa PWA (v14) — offline board with Jalali dates, reminders, accessible UI and merge-based cloud sync",
   "scripts": {
-    "test": "node --test tests/logic.test.js tests/sync.test.js tests/v13.test.js",
-    "test:ui": "node tests/ui.test.js && node --test tests/v12-ui.test.js && node --test tests/v13-ui.test.js",
+    "test": "node --test tests/logic.test.js tests/sync.test.js tests/v13.test.js tests/v14.test.js tests/v14-conflict.test.js",
+    "test:ui": "node tests/ui.test.js && node --test tests/v12-ui.test.js && node --test tests/v13-ui.test.js && node --test tests/v14-ui.test.js && node --test tests/v14-ui-extra.test.js",
     "test:v13-ui": "node --test tests/v13-ui.test.js",
     "test:all": "npm test && npm run test:ui",
-    "check": "node --check logic.js && node --check i18n.js && node --check app.js && node --check firebase-sync.js && node --check sw.js && node --check firebase-config.example.js"
+    "check": "node --check logic.js && node --check i18n.js && node --check app.js && node --check firebase-sync.js && node --check sw.js && node --check firebase-config.example.js",
+    "test:v14-ui": "node --test tests/v14-ui.test.js && node --test tests/v14-ui-extra.test.js"
   },
   "engines": {
     "node": ">=18"

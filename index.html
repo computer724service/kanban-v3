@@ -6,7 +6,7 @@
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
   <meta name="color-scheme" content="light dark" />
   <meta name="description" content="تخته کانبان ساده، آفلاین و همگام‌شونده" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https://*.googleapis.com https://*.google.com https://*.firebaseio.com https://*.firebaseio.com wss://*.googleapis.com; frame-src https://*.firebaseapp.com https://accounts.google.com https://*.google.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://*.googleapis.com https://*.google.com https://*.firebaseio.com wss://*.googleapis.com; frame-src https://*.firebaseapp.com https://accounts.google.com https://*.google.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -14,7 +14,9 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <title>کانبان پارسا — نسخه ۱۳</title>
+  <title>کانبان پارسا — نسخه ۱۴</title>
+  <link rel="preload" href="fonts/vazirmatn-variable.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="fonts/estedad-variable.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -29,13 +31,54 @@
       </button>
 
       <div class="header-center">
-        <h1 class="logo">
-          <img class="logo-mark" src="icon.svg" alt="" />
-          <span class="logo-text" data-i18n="appName">Kanban</span>
-        </h1>
+        <div class="brand">
+          <!-- v14: live internet globe. Green glow = online, red glow = offline. Inline SVG so it works offline too. -->
+          <span id="net-status" class="net-status is-online" role="status" aria-live="polite" tabindex="0"
+                aria-label="آنلاین هستید" data-i18n-aria-label="netOnline"
+                title="آنلاین هستید — اتصال اینترنت برقرار است" data-i18n-title="netOnlineTitle">
+            <span class="net-halo net-halo-online" aria-hidden="true"></span>
+            <span class="net-halo net-halo-offline" aria-hidden="true"></span>
+            <svg class="net-globe" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+              <defs>
+                <radialGradient id="netOcean" cx="35%" cy="28%" r="80%">
+                  <stop offset="0%" stop-color="#93c5fd"/>
+                  <stop offset="45%" stop-color="#3b82f6"/>
+                  <stop offset="100%" stop-color="#1d4ed8"/>
+                </radialGradient>
+                <linearGradient id="netLand" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#86efac"/>
+                  <stop offset="100%" stop-color="#16a34a"/>
+                </linearGradient>
+                <clipPath id="netClip"><circle cx="16" cy="16" r="12"/></clipPath>
+              </defs>
+              <circle cx="16" cy="16" r="12" fill="url(#netOcean)"/>
+              <g clip-path="url(#netClip)">
+                <path d="M7.8 9.2c1.6-1.9 4.2-1.7 5.2-.4.7 1-.2 2.1-1.3 2.6-1.3.6-1.2 2.3-2.3 3-1.5.8-2.8-.3-3.1-1.9-.3-1.3.4-2.4 1.5-3.3z" fill="url(#netLand)"/>
+                <path d="M11.7 16.4c1.2.3 1.7 1.6 1.3 2.8-.6 1.8-1.5 3.6-3 4.2-1 .4-1.6-.5-1.2-1.6.5-1.6.6-3.3 1.4-4.6.4-.6.9-1 1.5-.8z" fill="url(#netLand)"/>
+                <path d="M16.4 7.9c1.6-.7 3.5-.4 4.9.5.8.5 2 .6 2.8 1.3.9.8.4 2-.8 2.3-1.2.3-2.2-.2-3.2.5-1 .8-1.2 2.1-2.5 2.4-1.1.2-1.6-.9-1.3-2-.9-.7-1.4-1.6-1.2-2.6.2-.9.6-1.9 1.3-2.4z" fill="url(#netLand)"/>
+                <path d="M17.2 15.7c1.1-.6 2.5-.2 2.9.9.5 1.5-.1 3-1.1 4.1-1 1.2-1.2 2.8-2.3 3.3-1.1.4-1.9-.7-1.8-2 .1-1.8.6-3.6 1.4-5 .2-.5.5-1 .9-1.3z" fill="url(#netLand)"/>
+                <path d="M22 14.3c1.3-.4 2.9 0 3.4 1 .5 1.1-.2 2.3-1.3 2.8-1.1.4-2.4.1-3.1-.7-.8-1-.4-2.6 1-3.1z" fill="url(#netLand)"/>
+                <g fill="none" stroke="#ffffff" stroke-opacity="0.36" stroke-width="0.55">
+                  <ellipse cx="16" cy="16" rx="6" ry="12"/>
+                  <path d="M4 16h24M6 10.5h20M6 21.5h20M16 4v24"/>
+                </g>
+                <ellipse cx="11.5" cy="9.8" rx="4.2" ry="2.2" fill="#ffffff" opacity="0.26" transform="rotate(-28 11.5 9.8)"/>
+              </g>
+              <circle cx="16" cy="16" r="12" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="0.8"/>
+            </svg>
+          </span>
+          <h1 class="logo">
+            <img class="logo-mark" src="icon.svg" alt="" />
+            <span class="logo-text" data-i18n="appName">کانبان</span>
+          </h1>
+        </div>
       </div>
 
       <div class="header-actions">
+        <button type="button" id="sync-chip" class="sync-chip hidden" data-state="idle">
+          <span class="sync-dot" aria-hidden="true"></span>
+          <span class="sync-chip-text" id="sync-chip-text"></span>
+        </button>
         <button id="btn-search" class="btn-icon" type="button" title="جستجو / Search" aria-label="جستجو" data-i18n-aria-label="search" aria-controls="search-bar" aria-expanded="false">🔍</button>
         <button id="btn-add-column" class="btn-primary" type="button" data-i18n="addColumn">+ ستون جدید</button>
       </div>
@@ -135,8 +178,12 @@
         <div class="setting-group">
           <label data-i18n="notifications">اعلان‌ها و هشدار</label>
           <p id="notif-status" class="notif-status" role="status" aria-live="polite">وضعیت مجوز اعلان مشخص نیست</p>
+          <p id="notif-help" class="notif-note notif-help" role="note"></p>
           <button type="button" id="btn-request-notif" class="btn-secondary" data-i18n="enableNotif">فعال‌سازی اعلان سیستم</button>
           <button type="button" id="btn-test-notif" class="btn-secondary" data-i18n="testNotif">تست اعلان + صدا</button>
+          <p class="notif-note" data-i18n="notifBackgroundNote">اعلان‌ها تا وقتی این صفحه باز است (حتی در پس‌زمینه) کار می‌کنند. اگر برنامه را کامل ببندید یا گوشی قفل باشد، یادآوری نمی‌آید، چون سرور اعلان ندارد.</p>
+          <p class="notif-note" data-i18n="notifLocalTimeNote">زمان هشدار با ساعت محلی همین دستگاه سنجیده می‌شود.</p>
+          <p class="notif-note" data-i18n="notifSoundOnlyNote">بدون مجوز اعلان هم صدا و پیام داخل برنامه کار می‌کند.</p>
         </div>
 
         <!-- Default notification sound -->
@@ -180,6 +227,12 @@
             <button type="button" id="cloud-signout" class="btn-secondary" data-i18n="cloudSignOut">خروج از حساب</button>
           </div>
           <small class="cloud-help" data-i18n="cloudHelp">اطلاعات تخته پس از ورود، بین دستگاه‌های متصل به همین حساب همگام می‌شود. تنظیمات ظاهری و فایل‌های صوتی فعلاً روی هر دستگاه جداگانه نگهداری می‌شوند.</small>
+          <!-- v14: clear sync status (synced / pending / offline / error) + retry -->
+          <div id="sync-panel" class="sync-panel hidden" data-state="idle">
+            <div class="sync-row"><span data-i18n="syncTitle">وضعیت همگام‌سازی</span><strong id="sync-state-text">—</strong></div>
+            <div class="sync-row"><span data-i18n="syncLast">آخرین همگام‌سازی</span><span id="sync-last">—</span></div>
+            <button type="button" id="sync-retry-btn" class="btn-secondary btn-small hidden" data-i18n="syncRetry">تلاش مجدد</button>
+          </div>
         </div>
 
         <!-- Data -->
@@ -189,10 +242,12 @@
           <button type="button" id="btn-import" class="btn-secondary" data-i18n="import">وارد کردن</button>
           <input type="file" id="import-file" accept=".json,application/json" class="hidden" aria-hidden="true" tabindex="-1" />
           <button type="button" id="btn-restore-backup" class="btn-secondary" data-i18n="restoreBackup">بازگرداندن آخرین پشتیبان خودکار</button>
+          <p id="last-backup-info" class="last-backup-info" role="status"></p>
+          <button type="button" id="btn-errors" class="btn-secondary btn-small" data-i18n="errorsOpen">گزارش خطاها</button>
           <button type="button" id="btn-reset" class="btn-danger-outline" data-i18n="reset">پاک کردن همه داده‌ها</button>
         </div>
 
-        <p class="app-version" data-i18n="versionLabel">نسخه ۱۳</p>
+        <p class="app-version" data-i18n="versionLabel">نسخه ۱۴</p>
       </div>
     </div>
 
@@ -204,6 +259,19 @@
           <button id="btn-close-modal" class="btn-icon" type="button" aria-label="بستن" data-i18n-aria-label="close">✕</button>
         </div>
         <div class="modal-body">
+          <!-- v14: concurrent-edit conflict chooser -->
+          <div id="conflict-box" class="conflict-box hidden" role="alert">
+            <p class="conflict-notice" id="conflict-notice" data-i18n="conflictNotice">این کارت روی دستگاه دیگری هم عوض شده. کدام نسخه بماند؟</p>
+            <div class="conflict-cols">
+              <div class="conflict-col"><strong data-i18n="conflictMine">نسخهٔ فعلی</strong><p id="conflict-mine-text"></p></div>
+              <div class="conflict-col"><strong data-i18n="conflictOther">نسخهٔ دیگر</strong><p id="conflict-other-text"></p></div>
+            </div>
+            <div class="conflict-actions">
+              <button type="button" id="conflict-keep-btn" class="btn-secondary btn-small" data-i18n="conflictMine">نسخهٔ فعلی</button>
+              <button type="button" id="conflict-other-btn" class="btn-secondary btn-small" data-i18n="conflictOther">نسخهٔ دیگر</button>
+              <button type="button" id="conflict-both-btn" class="btn-secondary btn-small" data-i18n="conflictBoth">ترکیب هر دو</button>
+            </div>
+          </div>
           <label for="card-title" data-i18n="title">عنوان</label>
           <input type="text" id="card-title" maxlength="300" placeholder="عنوان کارت..." data-i18n-placeholder="cardTitlePlaceholder" aria-label="عنوان" data-i18n-aria-label="title" />
 
@@ -220,7 +288,7 @@
                 <option value="urgent" data-i18n="priorityUrgent">فوری</option>
               </select>
             </div>
-            <div id="card-column-wrap" class="hidden">
+            <div id="card-column-wrap">
               <label for="card-column" data-i18n="moveToColumn">ستون</label>
               <select id="card-column" data-i18n-aria-label="moveToColumn" aria-label="ستون"></select>
             </div>
@@ -288,6 +356,12 @@
         </div>
       </div>
     </div>
+
+    <!-- v14: touch-friendly shortcut for adding a card on phones -->
+    <button type="button" id="fab-add-card" class="fab-add-card" aria-label="افزودن کارت جدید" data-i18n-aria-label="fabAddCard">
+      <span class="fab-plus" aria-hidden="true">+</span><span data-i18n="fabAddCardText">کارت جدید</span>
+    </button>
+
 
     <!-- Toast -->
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>

@@ -1,4 +1,4 @@
-/* ===== Kanban Parsa v13 - Pure logic (shared by app.js, cloud sync and Node tests) ===== */
+/* ===== Kanban Parsa v14 - Pure logic (shared by app.js, cloud sync and Node tests) ===== */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -30,7 +30,7 @@
   const REMINDER_GRACE_MS = 24 * 60 * 60 * 1000;
   const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
   const SAFE_UID_RE = /^[A-Za-z0-9_-]{4,90}$/;
-  const SYNC_SCHEMA_VERSION = 13;
+  const SYNC_SCHEMA_VERSION = 14;
   const TOMBSTONE_TTL_MS = 60 * 24 * 60 * 60 * 1000;
   // Hard limits so a hostile/corrupt cloud doc, import file or paste cannot freeze the board or blow storage.
   const LIMITS = {
@@ -290,6 +290,7 @@
     const card = {
       id,
       uid,
+      rev: toPosInt(rawCard.rev, 1),
       title: (typeof rawCard.title === 'string' ? rawCard.title : String(rawCard.title == null ? '' : rawCard.title)).slice(0, LIMITS.title),
       desc: (typeof rawCard.desc === 'string' ? rawCard.desc : String(rawCard.desc == null ? '' : rawCard.desc)).slice(0, LIMITS.desc),
       priority: PRIORITIES.includes(rawCard.priority) ? rawCard.priority : 'medium',
@@ -315,8 +316,204 @@
       card.labels = [];
       card.due = '';
       card.remind = false;
+    } else if (rawCard.conflict) {
+      // The other device's version of a concurrent edit, kept until the user picks one (or combines them).
+      const alt = sanitizeConflict(rawCard.conflict);
+      if (alt) card.conflict = alt;
     }
     return card;
+  }
+
+  /**
+   * The editable content of a card (everything a user changes in the card window).
+   * Timestamps and ids are metadata and are left out, so two copies can be compared by content alone.
+   */
+  function cardContent(card) {
+    const c = isPlainObject(card) ? card : {};
+    return {
+      title: typeof c.title === 'string' ? c.title : '',
+      desc: typeof c.desc === 'string' ? c.desc : '',
+      priority: PRIORITIES.includes(c.priority) ? c.priority : 'medium',
+      due: typeof c.due === 'string' ? c.due : '',
+      dueTime: typeof c.dueTime === 'string' ? c.dueTime : '09:00',
+      remind: !!c.remind,
+      labels: Array.isArray(c.labels) ? c.labels.filter(l => LABELS.includes(l)) : [],
+      checklist: Array.isArray(c.checklist) ? c.checklist.map(i => ({ text: String(i && i.text != null ? i.text : ''), done: !!(i && i.done) })) : []
+    };
+  }
+
+  function contentSig(card) {
+    return stableStringify(cardContent(card));
+  }
+
+  /** Signature of a card as it travels in the cloud: content, or 'x' for a deletion tombstone. */
+  function cardStateSig(card) {
+    return (card && card.deleted === true) ? 'x' : 'c' + contentSig(card);
+  }
+
+  function sanitizeChecklistItems(list) {
+    return Array.isArray(list)
+      ? list.filter(isPlainObject).slice(0, LIMITS.checklistItems).map(i => ({
+          text: (typeof i.text === 'string' ? i.text : String(i.text == null ? '' : i.text)).slice(0, LIMITS.checklistItem),
+          done: !!i.done
+        }))
+      : [];
+  }
+
+  /** Sanitize the "other device's version" stored on a card when two devices edited it at the same time. */
+  function sanitizeConflict(raw) {
+    if (!isPlainObject(raw)) return null;
+    const str = (v, max) => (typeof v === 'string' ? v : String(v == null ? '' : v)).slice(0, max);
+    const conflict = {
+      title: str(raw.title, LIMITS.title),
+      desc: str(raw.desc, LIMITS.desc),
+      priority: PRIORITIES.includes(raw.priority) ? raw.priority : 'medium',
+      due: isValidIsoDate(raw.due) ? raw.due : '',
+      dueTime: normalizeTime(raw.dueTime, '09:00'),
+      remind: !!raw.remind,
+      labels: Array.isArray(raw.labels) ? Array.from(new Set(raw.labels.filter(l => LABELS.includes(l)))) : [],
+      checklist: sanitizeChecklistItems(raw.checklist),
+      updatedAt: sanitizeTimestamp(raw.updatedAt),
+      rev: toPosInt(raw.rev, 1)
+    };
+    if (raw.deleted === true) {
+      // The alternative is "this card was deleted on the other device".
+      conflict.deleted = true;
+      conflict.title = '';
+      conflict.desc = '';
+      conflict.due = '';
+      conflict.remind = false;
+      conflict.labels = [];
+      conflict.checklist = [];
+    }
+    return conflict;
+  }
+
+  function conflictFromCard(card) {
+    const c = card || {};
+    const content = cardContent(c);
+    const conflict = { ...content, updatedAt: sanitizeTimestamp(c.updatedAt), rev: toPosInt(c.rev, 1) };
+    if (c.deleted === true) {
+      conflict.deleted = true;
+      conflict.title = '';
+      conflict.desc = '';
+      conflict.due = '';
+      conflict.remind = false;
+      conflict.labels = [];
+      conflict.checklist = [];
+    }
+    return sanitizeConflict(conflict);
+  }
+
+  /**
+   * Compact signature map of a board: what every card/column looked like the last time this device and the
+   * cloud agreed. Stored per account (not synced) and compared with the next remote copy to spot the case
+   * "both devices changed the same card since the last sync".
+   */
+  function boardSignatures(state) {
+    const out = { cards: {}, cols: {} };
+    if (!state || !Array.isArray(state.columns)) return out;
+    state.columns.forEach(col => {
+      if (!col || !col.uid) return;
+      out.cols[col.uid] = (col.deleted === true) ? 'x' : 't' + stableStringify(col.title || '');
+      (col.cards || []).forEach(card => {
+        if (!card || !card.uid) return;
+        out.cards[card.uid] = { s: cardStateSig(card), c: col.uid };
+      });
+    });
+    return out;
+  }
+
+  /**
+   * Find cards edited differently on both sides since the last agreed state.
+   * A card is a conflict when: it existed in the base snapshot, both local and remote copies still exist,
+   * both changed relative to the base, and their changes are not the same.
+   */
+  function detectConflicts(base, localState, remoteState) {
+    const out = [];
+    if (!isPlainObject(base) || !isPlainObject(base.cards)) return out;
+    const index = st => {
+      const m = new Map();
+      if (!st || !Array.isArray(st.columns)) return m;
+      st.columns.forEach(col => (col.cards || []).forEach(card => { if (card && card.uid) m.set(card.uid, { card, colUid: col.uid }); }));
+      return m;
+    };
+    const L = index(localState), R = index(remoteState);
+    Object.keys(base.cards).forEach(uid => {
+      const b = base.cards[uid];
+      const l = L.get(uid), r = R.get(uid);
+      if (!b || !l || !r) return;
+      const ls = cardStateSig(l.card), rs = cardStateSig(r.card);
+      if (ls === rs || ls === b.s || rs === b.s) return;
+      out.push({ uid, local: l.card, remote: r.card, localCol: l.colUid, remoteCol: r.colUid });
+    });
+    return out;
+  }
+
+  /**
+   * Apply the user's choice to a conflicted card:
+   *   'current' → keep this device's version;  'other' → take the other device's version;
+   *   'both'    → combine them (this title, both descriptions, merged checklist and labels).
+   * When the other version was a deletion, 'other' deletes the card and 'current' keeps it.
+   */
+  function resolveConflict(state, uid, choice, now) {
+    if (!state || !Array.isArray(state.columns)) return false;
+    const ts = typeof now === 'number' ? now : Date.now();
+    for (const col of state.columns) {
+      const card = (col.cards || []).find(c => c && c.uid === uid);
+      if (!card) continue;
+      const alt = card.conflict;
+      if (!alt) return false;
+      if (alt.deleted === true) {
+        if (choice === 'other' || choice === 'delete') {
+          card.deleted = true;
+          card.title = '';
+          card.desc = '';
+          card.checklist = [];
+          card.labels = [];
+          card.due = '';
+          card.remind = false;
+          delete card.conflict;
+        } else {
+          delete card.conflict;
+        }
+        card.updatedAt = ts;
+        card.rev = (card.rev || 1) + 1;
+        return true;
+      }
+      if (choice === 'other') {
+        const c = cardContent(alt);
+        card.title = c.title;
+        card.desc = c.desc;
+        card.priority = c.priority;
+        card.due = c.due;
+        card.dueTime = c.dueTime;
+        card.remind = c.remind;
+        card.labels = c.labels.slice();
+        card.checklist = c.checklist.map(i => ({ text: i.text, done: i.done }));
+      } else if (choice === 'both') {
+        const aDesc = String(card.desc || '').trim();
+        const bDesc = String(alt.desc || '').trim();
+        if (bDesc && bDesc !== aDesc) card.desc = (aDesc ? aDesc + '\n\n— — —\n\n' + bDesc : bDesc).slice(0, LIMITS.desc);
+        const merged = [];
+        [...(card.checklist || []), ...(alt.checklist || [])].forEach(i => {
+          const text = String(i && i.text || '').slice(0, LIMITS.checklistItem);
+          if (!text) return;
+          const ex = merged.find(x => x.text === text);
+          if (ex) { if (i.done) ex.done = true; return; }
+          merged.push({ text, done: !!i.done });
+        });
+        card.checklist = merged.slice(0, LIMITS.checklistItems);
+        card.labels = Array.from(new Set([...(card.labels || []), ...(alt.labels || [])])).slice(0, LIMITS.labels);
+        if (!card.due && alt.due) { card.due = alt.due; card.dueTime = alt.dueTime; card.remind = card.remind || alt.remind; }
+      }
+      // 'current' keeps this device's fields as they are; any choice clears the pending conflict.
+      delete card.conflict;
+      card.updatedAt = ts;
+      card.rev = (card.rev || 1) + 1;
+      return true;
+    }
+    return false;
   }
 
   function sanitizeColumnTitle(v) {
@@ -348,6 +545,7 @@
       createdAt,
       order: toNonNegInt(rawCol.order, createdAt),
       updatedAt,
+      rev: toPosInt(rawCol.rev, 1),
       cards: rawCards.map(c => sanitizeCard(c, null))
     };
     if (rawCol.deleted === true) {
@@ -553,11 +751,25 @@
    * - Deletions travel as tombstones (deleted: true) so a delete on one device is not undone by the other.
    * - Result is deterministic: merging A+B or B+A gives the same board.
    */
-  function mergeStates(localRaw, remoteRaw) {
+  function mergeStates(localRaw, remoteRaw, opts) {
     const local = normalizeForMerge(localRaw);
     const remote = normalizeForMerge(remoteRaw);
     if (!local) return remote;
     if (!remote) return local;
+    // Concurrent edits of the same card (both sides changed it since the last agreed snapshot):
+    // the newer copy stays on the card and the other one travels beside it as `card.conflict` until the
+    // user chooses or combines them. Nothing is discarded silently.
+    const conflictMap = new Map();
+    if (opts && isPlainObject(opts.base)) {
+      const before = detectConflicts(opts.base, local, remote);
+      const lIdx = new Map(), rIdx = new Map();
+      local.columns.forEach(c => (c.cards || []).forEach(card => lIdx.set(card.uid, { card, colUid: c.uid })));
+      remote.columns.forEach(c => (c.cards || []).forEach(card => rIdx.set(card.uid, { card, colUid: c.uid })));
+      before.forEach(c => {
+        const l = lIdx.get(c.uid), r = rIdx.get(c.uid);
+        if (l && r) conflictMap.set(c.uid, { lc: l.card, lCol: l.colUid, rc: r.card, rCol: r.colUid });
+      });
+    }
 
     // Columns: merge headers by uid (newer updatedAt wins, deterministic tie-break).
     const cols = new Map();
@@ -575,7 +787,11 @@
     // resurrect in the old column. Instead we pick:
     //   content = the copy with the newer updatedAt (deterministic tie-break),
     //   location = the copy whose move is newest (movedAt, falling back to updatedAt); ties by uid order.
-    const occurrences = new Map(); // card uid -> { card, colUid, moved, moveTs, upd }
+    const occurrences = new Map(); // card uid -> { card, colUid, moved, moveTs, upd, alt, altTs }
+    // An unresolved conflict alternative (`card.conflict`) must survive every later merge round until the user
+    // resolves it. A resolution bumps updatedAt + rev and clears `conflict`, so an old alternative only sticks
+    // while its owner is at least as new as the winning copy (equal timestamps included: the plain copy that
+    // lost the tie-break must not silently drop the alternative the other copy carried).
     const consider = (state) => {
       state.columns.forEach(col => {
         col.cards.forEach(card => {
@@ -584,8 +800,12 @@
           const upd = card.updatedAt || 0;
           const cur = occurrences.get(card.uid);
           if (!cur) {
-            occurrences.set(card.uid, { card, colUid: col.uid, moved: hasMove, moveTs, upd });
+            occurrences.set(card.uid, { card, colUid: col.uid, moved: hasMove, moveTs, upd, alt: card.conflict || null, altTs: card.conflict ? upd : -1 });
             return;
+          }
+          // Keep the newest conflict alternative seen on either copy (deterministic on ties).
+          if (card.conflict && (upd > cur.altTs || (upd === cur.altTs && stableStringify(card.conflict) > stableStringify(cur.alt || null)))) {
+            cur.alt = card.conflict; cur.altTs = upd;
           }
           const cardWinner = newerVersion(cur.card, card);
           let locCol = cur.colUid;
@@ -600,7 +820,7 @@
             // Legacy / never-moved copies: the newer copy decides where the card lives.
             if (upd > cur.upd || (upd === cur.upd && col.uid > cur.colUid)) locCol = col.uid;
           }
-          occurrences.set(card.uid, { card: cardWinner, colUid: locCol, moved, moveTs: bestMove, upd: Math.max(cur.upd, upd) });
+          occurrences.set(card.uid, { card: cardWinner, colUid: locCol, moved, moveTs: bestMove, upd: Math.max(cur.upd, upd), alt: cur.alt, altTs: cur.altTs });
         });
       });
     };
@@ -613,6 +833,11 @@
       if (!col || col.deleted) return;
       // Keep the move timestamp on the merged card so the known location travels to every device.
       if (o.moved) o.card.movedAt = Math.max(o.moveTs, o.card.movedAt || 0);
+      // Carry the unresolved alternative forward unless the winning copy is strictly newer (a real resolution).
+      if (!o.card.conflict && !o.card.deleted && o.alt && (o.card.updatedAt || 0) <= o.altTs) {
+        const alt = sanitizeConflict(o.alt);
+        if (alt) o.card.conflict = alt;
+      }
       col.cards.push(o.card);
     });
     // Rescue live cards whose winning location was a deleted column (e.g. delete column on one device, move/edit on other).
@@ -632,6 +857,46 @@
     const merged = { columns, nextId: 1, schemaVersion: SYNC_SCHEMA_VERSION };
     ensureLockedColumns(merged);
     assignIds(merged);
+
+    if (conflictMap.size > 0) {
+      const cardIndex = new Map();
+      merged.columns.forEach(col => (col.cards || []).forEach(card => cardIndex.set(card.uid, { card, col })));
+      conflictMap.forEach((pair, uid) => {
+        const lc = pair.lc, rc = pair.rc;
+        const hit = cardIndex.get(uid);
+        if (!lc || !rc || !hit) return;
+        const target = hit.card;
+        // Newer version wins the card body; a deletion never silently beats an edited copy.
+        let main = newerVersion(lc, rc), alt = main === lc ? rc : lc;
+        let swapped = false;
+        if (main.deleted && !alt.deleted) { const t = main; main = alt; alt = t; swapped = true; }
+        if (swapped) {
+          // The surviving edited copy decides where the card lives.
+          const wantCol = (main === lc) ? pair.lCol : pair.rCol;
+          const dest = merged.columns.find(c => c && c.uid === wantCol && !c.deleted);
+          if (dest && dest !== hit.col && !dest.cards.includes(target)) {
+            hit.col.cards = hit.col.cards.filter(c => c !== target);
+            dest.cards.push(target);
+          }
+        }
+        // Snapshot the other version BEFORE touching target: in the delete-vs-edit swap the other copy is target itself.
+        const other = conflictFromCard(alt);
+        const content = cardContent(main);
+        target.title = content.title;
+        target.desc = content.desc;
+        target.priority = content.priority;
+        target.due = content.due;
+        target.dueTime = content.dueTime;
+        target.remind = content.remind;
+        target.labels = content.labels.slice();
+        target.checklist = content.checklist.map(i => ({ text: i.text, done: i.done }));
+        if (typeof main.sound === 'string') target.sound = main.sound;
+        target.updatedAt = main.updatedAt || target.updatedAt;
+        target.rev = main.rev || 1;
+        if (target.deleted) delete target.deleted;
+        if (other) target.conflict = other;
+      });
+    }
     return merged;
   }
 
@@ -671,7 +936,7 @@
 
   function createColumn(overrides) {
     const t = typeof overrides === 'object' && overrides && typeof overrides.now === 'number' ? overrides.now : Date.now();
-    const base = { id: 0, uid: makeUid('col_'), key: '', stage: null, locked: false, title: '', createdAt: t, order: t, updatedAt: t, cards: [] };
+    const base = { id: 0, uid: makeUid('col_'), key: '', stage: null, locked: false, title: '', createdAt: t, order: t, updatedAt: t, rev: 1, cards: [] };
     if (isPlainObject(overrides)) {
       const o = { ...overrides };
       delete o.now;
@@ -735,6 +1000,34 @@
   /**
    * Parse an exported backup file. Never throws; returns { ok, state, settings } or { ok:false, error }.
    */
+  // v14: restoring an automatic backup must never silently drop newer work. The backup is merged with the
+  // current board as "older base + newer current": cards added or edited after the backup stay, while items
+  // the backup has and the current board doesn't (deleted by mistake, etc.) come back from the backup.
+  function restoreBoardFromBackup(backupRaw, currentRaw) {
+    const backup = sanitizeState(backupRaw);
+    if (!backup) return null;
+    const current = sanitizeState(currentRaw);
+    if (!current) return backup;
+    return sanitizeState(mergeStates(backup, current)) || backup;
+  }
+
+  // How many cards/columns on the current board are newer than (or missing from) the given backup.
+  // Shown to the user before restoring so "nothing newer is lost" is a visible promise, not a guess.
+  function countNewerSinceBackup(backupRaw, currentRaw) {
+    const backup = sanitizeState(backupRaw);
+    const current = sanitizeState(currentRaw);
+    if (!backup || !current) return 0;
+    const b = boardSignatures(backup);
+    const c = boardSignatures(current);
+    let n = 0;
+    Object.keys(c.cards).forEach(uid => {
+      const bs = b.cards[uid];
+      if (!bs || bs.s !== c.cards[uid].s || bs.c !== c.cards[uid].c) n++;
+    });
+    Object.keys(c.cols).forEach(uid => { if (b.cols[uid] !== c.cols[uid]) n++; });
+    return n;
+  }
+
   function parseBackup(text, baseSettings) {
     let data;
     try {
@@ -751,6 +1044,18 @@
       stateCandidate = data; // tolerate a bare saved board object
     }
     if (!stateCandidate) return { ok: false, error: 'invalidState' };
+
+    // A file saved by a newer app version may contain fields this version would cut off: refuse it clearly
+    // instead of silently importing a lossy board. Older versions (v10–v13 files) are accepted and upgraded.
+    const declared = Number(data.schemaVersion != null ? data.schemaVersion : stateCandidate.schemaVersion);
+    if (Number.isFinite(declared) && declared > SYNC_SCHEMA_VERSION) return { ok: false, error: 'newerVersion' };
+    // Refuse a file that is larger than this app can keep (instead of silently cutting cards/columns off).
+    if (Array.isArray(stateCandidate.columns)) {
+      if (stateCandidate.columns.length > LIMITS.columns) return { ok: false, error: 'tooManyColumns' };
+      for (const col of stateCandidate.columns) {
+        if (col && Array.isArray(col.cards) && col.cards.length > LIMITS.cardsPerColumn) return { ok: false, error: 'tooManyCards' };
+      }
+    }
 
     const state = sanitizeState(stateCandidate);
     if (!state) return { ok: false, error: 'invalidState' };
@@ -769,7 +1074,9 @@
   }
 
   function reminderKey(card) {
-    return `${card.id}|${card.due}|${normalizeTime(card.dueTime, '09:00')}`;
+    // v14: keyed by the stable card uid (numeric ids can be re-numbered after merging two devices), so the
+    // same reminder is never fired twice and an unrelated card with a recycled id never inherits its 'seen' mark.
+    return `${card.uid || ('id_' + card.id)}|${card.due}|${normalizeTime(card.dueTime, '09:00')}`;
   }
 
   /**
@@ -803,6 +1110,9 @@
     sanitizeCard, sanitizeColumn, sanitizeState, ensureLockedColumns, computeNextId, assignIds,
     activeColumns, activeCards, findCard, mergeStates, statesEqual, pruneTombstones,
     createCard, createColumn, legacyCardUid, legacyColUid, lockedColUid,
+    cardContent, contentSig, cardStateSig, sanitizeConflict, conflictFromCard,
+    boardSignatures, detectConflicts, resolveConflict,
+    restoreBoardFromBackup, countNewerSinceBackup,
     sanitizeCustomSounds, sanitizeSettings, parseBackup,
     cardDueTimestamp, reminderKey, evaluateReminder
   };

@@ -1,4 +1,4 @@
-/* Kanban Parsa v13: Firebase Authentication + per-user Firestore sync with merge + offline queue (compat SDK).
+/* Kanban Parsa v14: Firebase Authentication + per-user Firestore sync with merge + offline queue (compat SDK).
    - The Firebase SDK is loaded on demand (only when the config is valid and the device is online), so a blocked or
      slow Google CDN never stops the offline board.
    - Every user-facing message is a short localized sentence; technical details go to the console only.
@@ -10,19 +10,20 @@
   const statusEl = () => $('cloud-status');
   const config = window.KANBAN_FIREBASE_CONFIG;
   const validConfig = !!(config && config.apiKey && !String(config.apiKey).startsWith('YOUR_') && config.projectId && !String(config.projectId).startsWith('YOUR_'));
-  const CLIENT_KEY = 'kanban-v13-client-id';
-  const QUEUE_KEY = 'kanban-v13-sync-pending';
-  const LAST_UID_KEY = 'kanban-v13-last-uid';
-  const OWNER_KEY = 'kanban-v13-board-owner';
-  const PRE_BACKUP_PREFIX = 'kanban-v13-pre-cloud-backup-';
-  // Keys written by the previous release are still read (an upgrade keeps the pending queue and the remembered account).
+  const CLIENT_KEY = 'kanban-v14-client-id';
+  const QUEUE_KEY = 'kanban-v14-sync-pending';
+  const LAST_UID_KEY = 'kanban-v14-last-uid';
+  const OWNER_KEY = 'kanban-v14-board-owner';
+  const PRE_BACKUP_PREFIX = 'kanban-v14-pre-cloud-backup-';
+  const BASE_KEY_PREFIX = 'kanban-v14-sync-base-'; // last board both sides agreed on, per account (conflict detection)
+  // Keys written by v13/v12/v11/v10 are still read (an upgrade keeps the pending offline queue and the remembered account).
   const LEGACY_KEYS = {
-    [CLIENT_KEY]: ['kanban-v12-client-id', 'kanban-v11-client-id', 'kanban-v10-client-id'],
-    [QUEUE_KEY]: ['kanban-v12-sync-pending', 'kanban-v11-sync-pending'],
-    [LAST_UID_KEY]: ['kanban-v12-last-uid', 'kanban-v11-last-uid'],
-    [OWNER_KEY]: ['kanban-v12-board-owner', 'kanban-v11-board-owner']
+    [CLIENT_KEY]: ['kanban-v13-client-id', 'kanban-v12-client-id', 'kanban-v11-client-id', 'kanban-v10-client-id'],
+    [QUEUE_KEY]: ['kanban-v13-sync-pending', 'kanban-v12-sync-pending', 'kanban-v11-sync-pending', 'kanban-v10-sync-pending'],
+    [LAST_UID_KEY]: ['kanban-v13-last-uid', 'kanban-v12-last-uid', 'kanban-v11-last-uid', 'kanban-v10-last-uid'],
+    [OWNER_KEY]: ['kanban-v13-board-owner', 'kanban-v12-board-owner', 'kanban-v11-board-owner', 'kanban-v10-board-owner']
   };
-  const LEGACY_PRE_BACKUPS = ['kanban-v12-pre-cloud-backup-', 'kanban-v11-pre-cloud-backup', 'kanban-v10-pre-cloud-backup'];
+  const LEGACY_PRE_BACKUPS = ['kanban-v13-pre-cloud-backup-', 'kanban-v12-pre-cloud-backup-', 'kanban-v11-pre-cloud-backup-', 'kanban-v10-pre-cloud-backup-'];
   const LOG_PREFIX = 'Kanban Cloud:';
   const SDK_BASE = 'https://www.gstatic.com/firebasejs/10.12.2/';
   const SDK_FILES = ['firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js'];
@@ -45,6 +46,8 @@
   let lastOwnerUid = '';
   let settingsOpened = false;
   let pendingIntent = null;   // sign-in buttons clicked before the SDK finished loading: run right after it is ready
+  let lastSyncAt = 0;
+  let lastErrorKey = '';
 
   function readKey(k) {
     try {
@@ -57,8 +60,20 @@
       return null;
     } catch (_) { return null; }
   }
-  function writeKey(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
-  function removeKey(k) { try { localStorage.removeItem(k); } catch (_) {} }
+  // Writing/removing a v14 key also retires its v13..v10 twins, so an old queue/account value can never
+  // "come back" from a legacy key after the new key is cleared (migration is one-way).
+  function writeKey(k, v) {
+    try {
+      localStorage.setItem(k, v);
+      for (const old of LEGACY_KEYS[k] || []) localStorage.removeItem(old);
+    } catch (_) {}
+  }
+  function removeKey(k) {
+    try {
+      localStorage.removeItem(k);
+      for (const old of LEGACY_KEYS[k] || []) localStorage.removeItem(old);
+    } catch (_) {}
+  }
 
   try {
     clientId = readKey(CLIENT_KEY) ||
@@ -205,12 +220,51 @@
     bindCopyButtons();
   }
 
+  // ---------- v14: base signature (what both sides last agreed on) + sync status readout for the header chip ----------
+  function baseKey() { return user ? BASE_KEY_PREFIX + user.uid : ''; }
+  function readBase() {
+    try {
+      if (!user) return null;
+      const raw = localStorage.getItem(baseKey());
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) { return null; }
+  }
+  function writeBase(state) {
+    try {
+      if (!user || !state) return;
+      localStorage.setItem(baseKey(), JSON.stringify(state));
+    } catch (_) { /* storage full: conflict detection falls back to plain newer-wins merge */ }
+  }
+  function clearBase() { try { if (user) localStorage.removeItem(baseKey()); } catch (_) {} }
+
+  function infoStateForStatusKey(key) {
+    if (/^cloud(Synced|UploadedFirst|Received|Merged|AccountCreated)$/.test(key)) return 'synced';
+    if (/^cloud(Syncing|Connecting|CheckingAccount|LoadingSdk|Redirecting)$/.test(key)) return 'syncing';
+    if (/^cloud(Queued|SignedInOffline|ReconnectOffline|OfflineLib|SdkBlocked|Reconnect)/.test(key)) {
+      return (typeof navigator !== 'undefined' && navigator.onLine === false) ? 'offline' : 'pending';
+    }
+    if (/^cloudErr|^cloudNotConfigured|^cloudInvalid/.test(key)) return 'error';
+    if (/^cloud(SignedOut|StatusIdle|SignedOutClean)/.test(key)) return 'signedout';
+    return 'signedout';
+  }
+  function emitSyncInfo(stateName) {
+    if (typeof window.kanbanOnSyncInfo !== 'function') return;
+    try {
+      window.kanbanOnSyncInfo({ state: stateName, pending: hasPending(), error: lastErrorKey, lastSync: lastSyncAt });
+    } catch (_) { /* UI readout must never break syncing */ }
+  }
+  window.kanbanSyncBaseGet = () => readBase();
+
   function status(key, kind = 'muted') {
     const el = statusEl(); if (!el) return;
     el.textContent = T(key);
     el.dataset.i18nKey = key;
     el.dataset.state = kind;
     el.removeAttribute('title');
+    const infoState = infoStateForStatusKey(key);
+    if (infoState === 'synced') { lastSyncAt = Date.now(); lastErrorKey = ''; }
+    else if (infoState === 'error') lastErrorKey = key;
+    emitSyncInfo(infoState);
   }
   function setRetry(fn) {
     explicitRetry = fn || null;
@@ -229,8 +283,8 @@
   function setPending(v, owner) {
     pendingWrite = !!v;
     try {
-      if (v) localStorage.setItem(QUEUE_KEY, owner || (user && user.uid) || 'local');
-      else localStorage.removeItem(QUEUE_KEY);
+      if (v) writeKey(QUEUE_KEY, owner || (user && user.uid) || 'local');
+      else removeKey(QUEUE_KEY);
     } catch (_) {}
   }
   function pendingOwner() {
@@ -323,7 +377,7 @@
   function docPayload(state) {
     return {
       state,
-      schemaVersion: (window.KanbanLogic && window.KanbanLogic.SYNC_SCHEMA_VERSION) || 13,
+      schemaVersion: (window.KanbanLogic && window.KanbanLogic.SYNC_SCHEMA_VERSION) || 14,
       clientId,
       clientUpdatedAt: Date.now(),
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -337,7 +391,8 @@
     }
     applyingRemote = true;
     try {
-      return window.kanbanApplyRemoteBoard(data.state);
+      const base = readBase();
+      return base ? window.kanbanApplyRemoteBoard(data.state, { base }) : window.kanbanApplyRemoteBoard(data.state);
     } finally {
       applyingRemote = false;
     }
@@ -367,9 +422,21 @@
    * Uses a Firestore transaction when available (retries automatically on conflict), else read-merge-write.
    */
   async function writeMerged(ref, localState) {
+    const Logic = window.KanbanLogic || {};
+    const same = (a, b) => {
+      if (typeof Logic.statesEqual === 'function') { try { return Logic.statesEqual(a, b); } catch (_) { /* fall through */ } }
+      try { return JSON.stringify(a) === JSON.stringify(b); } catch (_) { return false; }
+    };
     const merge = remote => {
-      if (remote && remote.state && window.KanbanLogic && typeof window.KanbanLogic.mergeStates === 'function') {
-        try { return window.KanbanLogic.mergeStates(remote.state, localState); } catch (_) { return localState; }
+      const remoteState = remote && remote.state ? remote.state : null;
+      if (remoteState && Logic && typeof Logic.mergeStates === 'function') {
+        // mergeStates expects per-card signatures ({cards, cols}); compute them from the stored agreed board.
+        let base = null;
+        const rawBase = readBase();
+        if (rawBase && typeof Logic.boardSignatures === 'function') {
+          try { base = rawBase.cards ? rawBase : Logic.boardSignatures(rawBase); } catch (_) { base = null; }
+        }
+        try { return base ? Logic.mergeStates(remoteState, localState, { base }) : Logic.mergeStates(remoteState, localState); } catch (_) { return localState; }
       }
       return localState;
     };
@@ -377,16 +444,23 @@
       let mergedOut = null;
       await withTimeout(db.runTransaction(async tx => {
         const snap = await tx.get(ref);
-        const merged = snap && snap.exists && snap.data() ? merge(snap.data()) : localState;
-        tx.set(ref, docPayload(merged));
+        const remote = snap && snap.exists && snap.data() ? snap.data() : null;
+        const merged = remote && remote.state ? merge(remote) : localState;
         mergedOut = merged;
+        // Anti-duplicate: if the cloud already holds exactly this board, do not write again (saves quota and
+        // prevents an endless echo between two devices that just agreed on the same state).
+        if (remote && remote.state && same(remote.state, merged)) return merged;
+        tx.set(ref, docPayload(merged));
         return merged;
       }), TIMEOUTS.call);
       return mergedOut || localState;
     }
     const snap = await withTimeout(ref.get(), TIMEOUTS.call);
-    const merged = snap && snap.exists && snap.data() ? merge(snap.data()) : localState;
-    await withTimeout(ref.set(docPayload(merged)), TIMEOUTS.call);
+    const remote = snap && snap.exists && snap.data() ? snap.data() : null;
+    const merged = remote && remote.state ? merge(remote) : localState;
+    if (!(remote && remote.state && same(remote.state, merged))) {
+      await withTimeout(ref.set(docPayload(merged)), TIMEOUTS.call);
+    }
     return merged;
   }
 
@@ -422,11 +496,16 @@
           finalState = await writeMerged(ref, result.state);
           adoptBoard(finalState);
         }
+        // The merged result is now the board both sides agree on: remember it as the base for conflict detection.
+        writeBase(finalState || getBoard());
+        if (typeof window.kanbanClearFreshLocal === 'function') window.kanbanClearFreshLocal();
         setPending(false);
         status('cloudSynced', 'success');
       } else {
         const state = getBoard();
         if (state) await withTimeout(ref.set(docPayload(state)), TIMEOUTS.call);
+        if (state) writeBase(state);
+        if (typeof window.kanbanClearFreshLocal === 'function') window.kanbanClearFreshLocal();
         setPending(false);
         status('cloudUploadedFirst', 'success');
       }
@@ -489,6 +568,7 @@
       cancelRetry(); setRetry(null);
       const clean = window.KanbanLogic && window.KanbanLogic.sanitizeState ? window.KanbanLogic.sanitizeState(merged) : merged;
       if (clean) adoptBoard(clean);
+      writeBase(clean || merged);
     } catch (e) {
       setPending(true);
       const code = codeOf(e);
@@ -588,6 +668,9 @@
   }
 
   async function signOut() {
+    // Read the queue BEFORE anything is cleared: unsynced local work must survive a sign-out.
+    const queued = hasPending();
+    const uid = user && user.uid;
     if (unsubscribe) { try { unsubscribe(); } catch (_) {} unsubscribe = null; }
     ready = false;
     lastAction = null;
@@ -595,6 +678,18 @@
     clearPreCloudBackups();
     cancelRetry(); setRetry(null);
     try { await withTimeout(auth.signOut(), TIMEOUTS.auth, 'auth/timeout'); } catch (e) { reportError(e); }
+    // Clean sign-out (nothing waiting to be sent): remove this account's board, backups and base from the device so
+    // the next person using it cannot read it. With unsynced changes the board and queue are kept and the user is told.
+    if (!queued) {
+      try { if (uid) localStorage.removeItem(BASE_KEY_PREFIX + uid); } catch (_) {}
+      try { removeKey(QUEUE_KEY); removeKey(OWNER_KEY); } catch (_) {}
+      lastOwnerUid = '';
+      if (typeof window.kanbanCloudWipeLocalAfterSignOut === 'function') {
+        try { window.kanbanCloudWipeLocalAfterSignOut(); } catch (e) { console.warn(LOG_PREFIX, e); }
+      }
+      lastSyncAt = 0; lastErrorKey = '';
+      status('cloudStatusIdle', 'muted');
+    }
   }
 
   function retryLast() {
