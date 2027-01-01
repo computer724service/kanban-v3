@@ -222,6 +222,7 @@ test('V14-3 narrow phones, LTR English and all coloured themes: no overflow, log
     });
     assert.ok(m.sw <= m.cw + 1, `width ${w}: horizontal overflow ${m.sw} > ${m.cw}`);
     assert.ok(m.net.w >= 44 && m.net.h >= 44, `width ${w}: globe target ${m.net.w}x${m.net.h}`);
+    assert.ok(Math.abs(m.net.x - m.settings.r) <= 14 || Math.abs(m.net.r - m.settings.x) <= 14, `width ${w}: globe must sit beside hamburger`);
     assert.ok(m.net.x >= 0 && m.net.r <= w, `width ${w}: globe off-screen`);
     assert.ok(m.settings.x >= m.net.r + 4 || m.addCol.x >= m.net.r + 4 || m.net.x >= m.settings.r + 4 || m.net.x >= m.addCol.r + 4, `width ${w}: globe crowds the header buttons`);
     assert.ok(m.logo.x >= 0 && m.logo.right <= w, `width ${w}: logo off-screen`);
@@ -251,7 +252,7 @@ test('V14-3 narrow phones, LTR English and all coloured themes: no overflow, log
     return { dir: document.documentElement.dir, title: document.title, ver: document.querySelector('.app-version').textContent, netAria: document.getElementById('net-status').getAttribute('aria-label'), sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
       net: [net.x, net.width], hamburger: [hamburger.x, hamburger.width], hdr: [hdr.width, hdr.height], netY: net.y, netH: net.height, ff: b.fontFamily, fw: b.fontWeight, fs: parseFloat(b.fontSize), cardT: getComputedStyle(document.querySelector('.card-title')).fontFamily };
   });
-  assert.equal(m.dir, 'ltr'); assert.equal(m.title, 'Kanban Parsa — Version 14'); assert.equal(m.ver, 'Version 15'); assert.equal(m.netAria, 'You are online');
+  assert.equal(m.dir, 'ltr'); assert.equal(m.title, 'Kanban Parsa — Version 15'); assert.equal(m.ver, 'Version 15'); assert.equal(m.netAria, 'You are online');
   assert.ok(m.sw <= m.cw + 1, 'LTR overflow');
   const gapLtr = m.net[0] - (m.hamburger[0] + m.hamburger[1]);
   const gapRtl = m.hamburger[0] - (m.net[0] + m.net[1]);
