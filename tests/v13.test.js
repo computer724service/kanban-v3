@@ -27,8 +27,8 @@ test('R1 a) release 15 metadata is consistent while the data schema remains 14',
   assert.equal(JSON.parse(read('manifest.json')).version, '15');
   assert.match(read('sw.js'), /const CACHE_NAME = 'kanban-v15';/);
   assert.equal(JSON.parse(read('package.json')).version, '15.0.0');
-  assert.equal(JSON.parse(read('package-lock.json')).version, '14.0.0');
-  assert.equal(JSON.parse(read('package-lock.json')).packages[''].version, '14.0.0');
+  assert.equal(JSON.parse(read('package-lock.json')).version, '15.0.0');
+  assert.equal(JSON.parse(read('package-lock.json')).packages[''].version, '15.0.0');
   assert.match(read('i18n.js'), /versionLabel: 'نسخه ۱۵'/);
   assert.match(read('i18n.js'), /versionLabel: 'Version 15'/);
   assert.ok(!/versionLabel: 'نسخه ۱۳'/.test(read('i18n.js')));

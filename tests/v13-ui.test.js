@@ -185,7 +185,7 @@ test('V13-4 200 cards on a phone: the board stays interactive through delegated 
   assert.deepEqual(errors, []);
 });
 
-test('V13-5 PWA: manifest is v14, service worker cache kanban-v15 is filled, and the app still opens from cache while offline', async (t) => {
+test('V13-5 PWA: manifest is v15, service worker cache kanban-v15 is filled, and the app still opens from cache while offline', async (t) => {
   const { page, context, errors } = await open(t);
   const man = await page.evaluate(() => fetch('manifest.json').then(r => r.json()));
   assert.equal(String(man.version), '15');
