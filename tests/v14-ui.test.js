@@ -91,8 +91,8 @@ test('V14-1 fonts: Estedad + Vazirmatn load from the project (no Google Fonts), 
   while (Date.now() < deadline) {
     swReady = await page.evaluate(async () => {
       if (!navigator.serviceWorker.controller) return false;
-      if (!(await caches.keys()).includes('kanban-v14')) return false;
-      const c = await caches.open('kanban-v14');
+      if (!(await caches.keys()).includes('kanban-v15')) return false;
+      const c = await caches.open('kanban-v15');
       const ks = (await c.keys()).map(r => r.url);
       return ['estedad-variable.woff2', 'vazirmatn-variable.woff2', '/styles.css', '/app.js', '/logic.js', '/i18n.js', '/index.html'].every(p => ks.some(u => u.endsWith(p)));
     }).catch(() => false);
@@ -117,11 +117,11 @@ test('V14-2 globe: green halo online, red halo offline, localized aria-label + t
   await page.waitForFunction(() => document.getElementById('net-status').dataset.probe === 'ok', null, { timeout: 5000 });
   const snap = () => page.evaluate(() => {
     const el = document.getElementById('net-status'), on = el.querySelector('.net-halo-online'), offEl = el.querySelector('.net-halo-offline');
-    const r = el.getBoundingClientRect(), logo = document.querySelector('.logo').getBoundingClientRect();
+    const r = el.getBoundingClientRect(), hamburger = document.getElementById('btn-settings').getBoundingClientRect();
     const cs = getComputedStyle(on), cf = getComputedStyle(offEl);
     return { state: el.dataset.state, probe: el.dataset.probe, aria: el.getAttribute('aria-label'), title: el.getAttribute('title'), role: el.getAttribute('role'), live: el.getAttribute('aria-live'), tab: el.getAttribute('tabindex'),
       onOpacity: parseFloat(cs.opacity), offOpacity: parseFloat(cf.opacity), onBg: cs.backgroundImage, offBg: cf.backgroundImage, onShadow: cs.boxShadow,
-      rect: [r.x, r.y, r.width, r.height], logo: [logo.x, logo.y, logo.width, logo.height], header: (() => { const h = document.querySelector('.header').getBoundingClientRect(); return [h.width, h.height]; })(),
+      rect: [r.x, r.y, r.width, r.height], hamburger: [hamburger.x, hamburger.y, hamburger.width, hamburger.height], header: (() => { const h = document.querySelector('.header').getBoundingClientRect(); return [h.width, h.height]; })(),
       bodyOffline: document.body.classList.contains('is-offline'), bannerHidden: document.getElementById('offline-banner').classList.contains('hidden'), overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
   });
   let s = await snap();
@@ -131,8 +131,8 @@ test('V14-2 globe: green halo online, red halo offline, localized aria-label + t
   assert.ok(s.rect[2] >= 44 && s.rect[3] >= 44, 'touch target ' + s.rect);
   assert.ok(s.rect[2] < 50 && s.rect[3] < 50, 'globe stays compact in header: ' + s.rect);
   // next to the logo, no overlap, inside the header, no horizontal overflow
-  assert.ok(s.rect[0] >= s.logo[0] + s.logo[2] - 1 || s.rect[0] + s.rect[2] <= s.logo[0] + 1, 'no overlap with logo');
-  assert.ok(Math.abs(s.rect[0] - (s.logo[0] + s.logo[2])) <= 12 || Math.abs((s.rect[0] + s.rect[2]) - s.logo[0]) <= 12, 'globe sits beside the logo');
+  assert.ok(s.rect[0] >= s.hamburger[0] + s.hamburger[2] - 1 || s.rect[0] + s.rect[2] <= s.hamburger[0] + 1, 'no overlap with hamburger');
+  assert.ok(Math.abs(s.rect[0] - (s.hamburger[0] + s.hamburger[2])) <= 14 || Math.abs((s.rect[0] + s.rect[2]) - s.hamburger[0]) <= 14, 'globe sits immediately beside the hamburger');
   assert.ok(s.rect[1] >= 0 && s.rect[1] + s.rect[3] <= s.header[1] + 1, 'inside header');
   assert.equal(s.overflow, 0); assert.equal(s.bannerHidden, true);
 
@@ -185,7 +185,7 @@ test('V14-2 globe: green halo online, red halo offline, localized aria-label + t
   s = await snap();
   assert.equal(s.aria, 'You are offline'); assert.match(s.title, /offline/i);
   assert.equal(await page.evaluate(() => document.documentElement.dir), 'ltr');
-  assert.match(await page.title(), /Kanban Parsa — Version 14/);
+  assert.match(await page.title(), /Kanban Parsa — Version 15/);
   await page.context().setOffline(false);
   await page.waitForFunction(() => document.getElementById('net-status').dataset.state === 'online', null, { timeout: 5000 });
   await wait(page, 200);
@@ -246,16 +246,16 @@ test('V14-3 narrow phones, LTR English and all coloured themes: no overflow, log
   const en = await open(t, {}, seed);
   await en.page.waitForFunction(() => document.getElementById('net-status').dataset.probe === 'ok', null, { timeout: 5000 });
   const m = await en.page.evaluate(() => {
-    const net = document.getElementById('net-status').getBoundingClientRect(), logo = document.querySelector('.logo').getBoundingClientRect(), hdr = document.querySelector('.header').getBoundingClientRect();
+    const net = document.getElementById('net-status').getBoundingClientRect(), hamburger = document.getElementById('btn-settings').getBoundingClientRect(), hdr = document.querySelector('.header').getBoundingClientRect();
     const b = getComputedStyle(document.querySelector('.btn-primary'));
     return { dir: document.documentElement.dir, title: document.title, ver: document.querySelector('.app-version').textContent, netAria: document.getElementById('net-status').getAttribute('aria-label'), sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
-      net: [net.x, net.width], logo: [logo.x, logo.width], hdr: [hdr.width, hdr.height], netY: net.y, netH: net.height, ff: b.fontFamily, fw: b.fontWeight, fs: parseFloat(b.fontSize), cardT: getComputedStyle(document.querySelector('.card-title')).fontFamily };
+      net: [net.x, net.width], hamburger: [hamburger.x, hamburger.width], hdr: [hdr.width, hdr.height], netY: net.y, netH: net.height, ff: b.fontFamily, fw: b.fontWeight, fs: parseFloat(b.fontSize), cardT: getComputedStyle(document.querySelector('.card-title')).fontFamily };
   });
-  assert.equal(m.dir, 'ltr'); assert.equal(m.title, 'Kanban Parsa — Version 14'); assert.equal(m.ver, 'Version 14'); assert.equal(m.netAria, 'You are online');
+  assert.equal(m.dir, 'ltr'); assert.equal(m.title, 'Kanban Parsa — Version 14'); assert.equal(m.ver, 'Version 15'); assert.equal(m.netAria, 'You are online');
   assert.ok(m.sw <= m.cw + 1, 'LTR overflow');
-  const gapLtr = m.logo[0] - (m.net[0] + m.net[1]);
-  const gapRtl = m.net[0] - (m.logo[0] + m.logo[1]);
-  assert.ok(Math.abs(gapLtr) <= 12 || Math.abs(gapRtl) <= 12, 'in LTR the globe must also sit right beside the logo');
+  const gapLtr = m.net[0] - (m.hamburger[0] + m.hamburger[1]);
+  const gapRtl = m.hamburger[0] - (m.net[0] + m.net[1]);
+  assert.ok(Math.abs(gapLtr) <= 14 || Math.abs(gapRtl) <= 14, 'globe must sit immediately beside hamburger in both directions');
   assert.ok(m.netY >= 0 && m.netY + m.netH <= m.hdr[1] + 1, 'LTR globe inside header');
   assert.ok(m.ff.includes('Estedad') && m.fw === '800' && m.fs >= 15.9, 'English button typography ' + JSON.stringify(m));
   assert.ok(m.cardT.includes('Vazirmatn'));
@@ -294,7 +294,7 @@ test('V14-4 migration: a v13 board, v13 offline queue/account/owner keys and v13
   assert.ok(first.cards.some(x => x.includes('کارت نسخه سیزده')), 'v13 board card visible');
   assert.equal(first.theme, 'forest', 'settings kept');
   assert.equal(first.schema, 14, 'stored board normalized to schema 14');
-  assert.equal(first.title, 'کانبان پارسا — نسخه ۱۴');
+  assert.equal(first.title, 'کانبان پارسا — نسخه ۱۵');
   // client-id migrated to v14 and legacy removed
   assert.equal(first.keys['kanban-v14-client-id'], 'client-from-v13');
   assert.equal(first.keys['kanban-v13-client-id'], undefined);

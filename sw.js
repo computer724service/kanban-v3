@@ -1,7 +1,7 @@
-// ===== Kanban Parsa Service Worker (v14) =====
+// ===== Kanban Parsa Service Worker (v15) =====
 // The CACHE_NAME is part of the release number on purpose: bumping it makes the browser install a brand-new
 // SW with a fresh precache (cache:'reload') and delete the old cache, which is the update path for every asset.
-const CACHE_NAME = 'kanban-v14';
+const CACHE_NAME = 'kanban-v15';
 const APP_SHELL = './index.html';
 const ASSETS = [
   './index.html',

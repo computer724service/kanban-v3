@@ -149,9 +149,10 @@ body {
 }
 
 .header-center {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
 }
 
 .header-actions {
@@ -1186,7 +1187,7 @@ h1, h2, h3 { font-weight: 800; }
 .toast { font-size: 0.95rem; font-weight: 500; line-height: 1.75; }
 .toast-action { letter-spacing: 0; }
 
-/* ---- Live network globe next to the Kanban logo ---- */
+/* ---- Live network globe between settings and Kanban logo (v15) ---- */
 .brand {
   display: flex;
   align-items: center;

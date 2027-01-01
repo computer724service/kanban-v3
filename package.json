@@ -1,8 +1,8 @@
 {
   "name": "kanban-parsa",
-  "version": "14.0.0",
+  "version": "15.0.0",
   "private": true,
-  "description": "Kanban Parsa PWA (v14) — offline board with Jalali dates, reminders, accessible UI and merge-based cloud sync",
+  "description": "Kanban Parsa PWA (v15) — offline board with Jalali dates, reminders, accessible UI and merge-based cloud sync",
   "scripts": {
     "test": "node --test tests/logic.test.js tests/sync.test.js tests/v13.test.js tests/v14.test.js tests/v14-conflict.test.js",
     "test:ui": "node tests/ui.test.js && node --test tests/v12-ui.test.js && node --test tests/v13-ui.test.js && node --test tests/v14-ui.test.js && node --test tests/v14-ui-extra.test.js",

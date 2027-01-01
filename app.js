@@ -1,4 +1,4 @@
-// ===== Kanban Parsa v14 - Main Logic =====
+// ===== Kanban Parsa v15 - Main Logic =====
 
 const {
   escapeHtml, toFaDigits, toEnDigits,
@@ -18,7 +18,7 @@ const NOTIFIED_KEY = 'kanban-parsa-v2-notified';
 const LANG_KEY = 'parsa-lang';
 const SOUND_DB_NAME = 'kanban-sounds-v1';
 const SOUND_STORE = 'sounds';
-const APP_VERSION = '14';
+const APP_VERSION = '15';
 const AUTOBACKUP_PREFIX = 'kanban-v14-autobackup-'; // new backups use v14 keys; v13/v12/v11/v10 backups stay readable
 const LEGACY_AUTOBACKUP_PREFIXES = ['kanban-v13-autobackup-', 'kanban-v12-autobackup-', 'kanban-v11-autobackup-', 'kanban-v10-autobackup-'];
 const AUTOBACKUP_PREFIXES = [AUTOBACKUP_PREFIX, ...LEGACY_AUTOBACKUP_PREFIXES];

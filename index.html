@@ -14,7 +14,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <title>کانبان پارسا — نسخه ۱۴</title>
+  <title>کانبان پارسا — نسخه ۱۵</title>
   <link rel="preload" href="fonts/vazirmatn-variable.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/estedad-variable.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="styles.css" />
@@ -30,43 +30,44 @@
         <span></span>
       </button>
 
+                <span id="net-status" class="net-status is-online" role="status" aria-live="polite" tabindex="0"
+                      aria-label="آنلاین هستید" data-i18n-aria-label="netOnline"
+                      title="آنلاین هستید — اتصال اینترنت برقرار است" data-i18n-title="netOnlineTitle">
+                  <span class="net-halo net-halo-online" aria-hidden="true"></span>
+                  <span class="net-halo net-halo-offline" aria-hidden="true"></span>
+                  <svg class="net-globe" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+                    <defs>
+                      <radialGradient id="netOcean" cx="35%" cy="28%" r="80%">
+                        <stop offset="0%" stop-color="#93c5fd"/>
+                        <stop offset="45%" stop-color="#3b82f6"/>
+                        <stop offset="100%" stop-color="#1d4ed8"/>
+                      </radialGradient>
+                      <linearGradient id="netLand" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stop-color="#86efac"/>
+                        <stop offset="100%" stop-color="#16a34a"/>
+                      </linearGradient>
+                      <clipPath id="netClip"><circle cx="16" cy="16" r="12"/></clipPath>
+                    </defs>
+                    <circle cx="16" cy="16" r="12" fill="url(#netOcean)"/>
+                    <g clip-path="url(#netClip)">
+                      <path d="M7.8 9.2c1.6-1.9 4.2-1.7 5.2-.4.7 1-.2 2.1-1.3 2.6-1.3.6-1.2 2.3-2.3 3-1.5.8-2.8-.3-3.1-1.9-.3-1.3.4-2.4 1.5-3.3z" fill="url(#netLand)"/>
+                      <path d="M11.7 16.4c1.2.3 1.7 1.6 1.3 2.8-.6 1.8-1.5 3.6-3 4.2-1 .4-1.6-.5-1.2-1.6.5-1.6.6-3.3 1.4-4.6.4-.6.9-1 1.5-.8z" fill="url(#netLand)"/>
+                      <path d="M16.4 7.9c1.6-.7 3.5-.4 4.9.5.8.5 2 .6 2.8 1.3.9.8.4 2-.8 2.3-1.2.3-2.2-.2-3.2.5-1 .8-1.2 2.1-2.5 2.4-1.1.2-1.6-.9-1.3-2-.9-.7-1.4-1.6-1.2-2.6.2-.9.6-1.9 1.3-2.4z" fill="url(#netLand)"/>
+                      <path d="M17.2 15.7c1.1-.6 2.5-.2 2.9.9.5 1.5-.1 3-1.1 4.1-1 1.2-1.2 2.8-2.3 3.3-1.1.4-1.9-.7-1.8-2 .1-1.8.6-3.6 1.4-5 .2-.5.5-1 .9-1.3z" fill="url(#netLand)"/>
+                      <path d="M22 14.3c1.3-.4 2.9 0 3.4 1 .5 1.1-.2 2.3-1.3 2.8-1.1.4-2.4.1-3.1-.7-.8-1-.4-2.6 1-3.1z" fill="url(#netLand)"/>
+                      <g fill="none" stroke="#ffffff" stroke-opacity="0.36" stroke-width="0.55">
+                        <ellipse cx="16" cy="16" rx="6" ry="12"/>
+                        <path d="M4 16h24M6 10.5h20M6 21.5h20M16 4v24"/>
+                      </g>
+                      <ellipse cx="11.5" cy="9.8" rx="4.2" ry="2.2" fill="#ffffff" opacity="0.26" transform="rotate(-28 11.5 9.8)"/>
+                    </g>
+                    <circle cx="16" cy="16" r="12" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="0.8"/>
+                  </svg>
+                </span>
+
       <div class="header-center">
         <div class="brand">
-          <!-- v14: live internet globe. Green glow = online, red glow = offline. Inline SVG so it works offline too. -->
-          <span id="net-status" class="net-status is-online" role="status" aria-live="polite" tabindex="0"
-                aria-label="آنلاین هستید" data-i18n-aria-label="netOnline"
-                title="آنلاین هستید — اتصال اینترنت برقرار است" data-i18n-title="netOnlineTitle">
-            <span class="net-halo net-halo-online" aria-hidden="true"></span>
-            <span class="net-halo net-halo-offline" aria-hidden="true"></span>
-            <svg class="net-globe" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-              <defs>
-                <radialGradient id="netOcean" cx="35%" cy="28%" r="80%">
-                  <stop offset="0%" stop-color="#93c5fd"/>
-                  <stop offset="45%" stop-color="#3b82f6"/>
-                  <stop offset="100%" stop-color="#1d4ed8"/>
-                </radialGradient>
-                <linearGradient id="netLand" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stop-color="#86efac"/>
-                  <stop offset="100%" stop-color="#16a34a"/>
-                </linearGradient>
-                <clipPath id="netClip"><circle cx="16" cy="16" r="12"/></clipPath>
-              </defs>
-              <circle cx="16" cy="16" r="12" fill="url(#netOcean)"/>
-              <g clip-path="url(#netClip)">
-                <path d="M7.8 9.2c1.6-1.9 4.2-1.7 5.2-.4.7 1-.2 2.1-1.3 2.6-1.3.6-1.2 2.3-2.3 3-1.5.8-2.8-.3-3.1-1.9-.3-1.3.4-2.4 1.5-3.3z" fill="url(#netLand)"/>
-                <path d="M11.7 16.4c1.2.3 1.7 1.6 1.3 2.8-.6 1.8-1.5 3.6-3 4.2-1 .4-1.6-.5-1.2-1.6.5-1.6.6-3.3 1.4-4.6.4-.6.9-1 1.5-.8z" fill="url(#netLand)"/>
-                <path d="M16.4 7.9c1.6-.7 3.5-.4 4.9.5.8.5 2 .6 2.8 1.3.9.8.4 2-.8 2.3-1.2.3-2.2-.2-3.2.5-1 .8-1.2 2.1-2.5 2.4-1.1.2-1.6-.9-1.3-2-.9-.7-1.4-1.6-1.2-2.6.2-.9.6-1.9 1.3-2.4z" fill="url(#netLand)"/>
-                <path d="M17.2 15.7c1.1-.6 2.5-.2 2.9.9.5 1.5-.1 3-1.1 4.1-1 1.2-1.2 2.8-2.3 3.3-1.1.4-1.9-.7-1.8-2 .1-1.8.6-3.6 1.4-5 .2-.5.5-1 .9-1.3z" fill="url(#netLand)"/>
-                <path d="M22 14.3c1.3-.4 2.9 0 3.4 1 .5 1.1-.2 2.3-1.3 2.8-1.1.4-2.4.1-3.1-.7-.8-1-.4-2.6 1-3.1z" fill="url(#netLand)"/>
-                <g fill="none" stroke="#ffffff" stroke-opacity="0.36" stroke-width="0.55">
-                  <ellipse cx="16" cy="16" rx="6" ry="12"/>
-                  <path d="M4 16h24M6 10.5h20M6 21.5h20M16 4v24"/>
-                </g>
-                <ellipse cx="11.5" cy="9.8" rx="4.2" ry="2.2" fill="#ffffff" opacity="0.26" transform="rotate(-28 11.5 9.8)"/>
-              </g>
-              <circle cx="16" cy="16" r="12" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="0.8"/>
-            </svg>
-          </span>
+          <!-- v15: live internet globe positioned between settings and logo. Green glow = online, red glow = offline. Inline SVG so it works offline too. -->
           <h1 class="logo">
             <img class="logo-mark" src="icon.svg" alt="" />
             <span class="logo-text" data-i18n="appName">کانبان</span>
@@ -247,7 +248,7 @@
           <button type="button" id="btn-reset" class="btn-danger-outline" data-i18n="reset">پاک کردن همه داده‌ها</button>
         </div>
 
-        <p class="app-version" data-i18n="versionLabel">نسخه ۱۴</p>
+        <p class="app-version" data-i18n="versionLabel">نسخه ۱۵</p>
       </div>
     </div>
 
