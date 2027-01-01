@@ -2,7 +2,7 @@
 /* Real-browser challenges for Kanban v13 (Chromium headless, mobile + desktop viewports).
    Scenarios: (1) first load on a phone with a blocked Google network, (2) 1000-card column guard,
    (3) tight storage / failing auto backup never blocks a real save, (4) 200 cards with delegated
-   events + search, (5) PWA: manifest v14, service worker cache kanban-v14, offline reload.
+   events + search, (5) PWA: manifest v15, service worker cache kanban-v15, offline reload.
    Every non-local request is aborted; nothing here touches the live site or real Firebase. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -68,7 +68,7 @@ function seedScript(cardCount) {
 test('V13-1 phone first load: v14 title/label, RTL, zero Google requests until the cloud section is opened, friendly Persian status when the SDK cannot load', async (t) => {
   const { page, errors, external } = await open(t);
   const info = await page.evaluate(() => ({ title: document.title, ver: document.querySelector('.app-version').textContent, dir: document.documentElement.dir, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
-  assert.match(info.title, /کانبان پارسا — نسخه ۱۴/, info.title);
+  assert.match(info.title, /کانبان پارسا — نسخه ۱۵/, info.title);
   assert.match(info.ver, /۱۴/);
   assert.equal(info.dir, 'rtl');
   assert.ok(info.sw <= info.cw + 1, `horizontal overflow ${info.sw} > ${info.cw}`);
@@ -185,20 +185,20 @@ test('V13-4 200 cards on a phone: the board stays interactive through delegated 
   assert.deepEqual(errors, []);
 });
 
-test('V13-5 PWA: manifest is v14, service worker cache kanban-v14 is filled, and the app still opens from cache while offline', async (t) => {
+test('V13-5 PWA: manifest is v14, service worker cache kanban-v15 is filled, and the app still opens from cache while offline', async (t) => {
   const { page, context, errors } = await open(t);
   const man = await page.evaluate(() => fetch('manifest.json').then(r => r.json()));
-  assert.equal(String(man.version), '14');
+  assert.equal(String(man.version), '15');
   const active = await page.evaluate(async () => { const reg = await navigator.serviceWorker.ready; return !!(reg && reg.active); });
   assert.equal(active, true, 'service worker active');
-  await page.waitForFunction(async () => (await caches.keys()).includes('kanban-v14'), null, { timeout: 20000 });
-  const cached = await page.evaluate(async () => { const c = await caches.open('kanban-v14'); const keys = await c.keys(); return keys.map(r => new URL(r.url).pathname); });
+  await page.waitForFunction(async () => (await caches.keys()).includes('kanban-v15'), null, { timeout: 20000 });
+  const cached = await page.evaluate(async () => { const c = await caches.open('kanban-v15'); const keys = await c.keys(); return keys.map(r => new URL(r.url).pathname); });
   for (const f of ['/index.html', '/app.js', '/styles.css', '/i18n.js', '/logic.js']) assert.ok(cached.includes(f), 'precached ' + f + ' — got ' + cached.join(','));
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.column', { timeout: 10000 });
   const off = await page.evaluate(() => ({ title: document.title, cards: document.querySelectorAll('.card').length, ver: document.querySelector('.app-version').textContent }));
-  assert.match(off.title, /نسخه ۱۴/);
+  assert.match(off.title, /نسخه ۱۵/);
   assert.ok(off.cards > 0, 'board with default cards rendered offline');
   await context.setOffline(false);
   assert.deepEqual(errors, []);

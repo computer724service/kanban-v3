@@ -169,7 +169,7 @@ test('R4 accessibility: 44px touch targets, reduced motion, icon labels, RTL/LTR
   await page.click('.lang-btn[data-lang="en"]');
   const en = await page.evaluate(() => ({ dir: document.documentElement.dir, title: document.title, lang: document.documentElement.lang }));
   assert.equal(en.dir, 'ltr');
-  assert.ok(/Kanban/.test(en.title) && /Version 14/.test(en.title), en.title);
+  assert.ok(/Kanban/.test(en.title) && /Version 15/.test(en.title), en.title);
   await context.close();
   // reduced motion context
   const rm = await open({ reducedMotion: 'reduce' });

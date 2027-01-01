@@ -22,18 +22,18 @@ const mkBoard = (cards = [], extraCols = []) => ({
 const allCards = st => st.columns.filter(c => !c.deleted).flatMap(c => c.cards || []).filter(c => !c.deleted);
 
 // ---------- Round 1: demanding employer – version & delivery consistency ----------
-test('R1 a) version 14 is consistent in app, manifest, service worker, package and lockfile', () => {
-  assert.match(read('app.js'), /const APP_VERSION = '14';/);
-  assert.equal(JSON.parse(read('manifest.json')).version, '14');
-  assert.match(read('sw.js'), /const CACHE_NAME = 'kanban-v14';/);
-  assert.equal(JSON.parse(read('package.json')).version, '14.0.0');
+test('R1 a) release 15 metadata is consistent while the data schema remains 14', () => {
+  assert.match(read('app.js'), /const APP_VERSION = '15';/);
+  assert.equal(JSON.parse(read('manifest.json')).version, '15');
+  assert.match(read('sw.js'), /const CACHE_NAME = 'kanban-v15';/);
+  assert.equal(JSON.parse(read('package.json')).version, '15.0.0');
   assert.equal(JSON.parse(read('package-lock.json')).version, '14.0.0');
   assert.equal(JSON.parse(read('package-lock.json')).packages[''].version, '14.0.0');
-  assert.match(read('i18n.js'), /versionLabel: 'نسخه ۱۴'/);
-  assert.match(read('i18n.js'), /versionLabel: 'Version 14'/);
+  assert.match(read('i18n.js'), /versionLabel: 'نسخه ۱۵'/);
+  assert.match(read('i18n.js'), /versionLabel: 'Version 15'/);
   assert.ok(!/versionLabel: 'نسخه ۱۳'/.test(read('i18n.js')));
   assert.match(read('logic.js'), /const SYNC_SCHEMA_VERSION = 14;/);
-  assert.match(read('index.html'), /<title>کانبان پارسا — نسخه ۱۴<\/title>/);
+  assert.match(read('index.html'), /<title>کانبان پارسا — نسخه ۱۵<\/title>/);
   // The document title carries the version too (i18n applyLanguage), so a stale cached copy is obvious in the tab.
   assert.match(read('i18n.js'), /document\.title = \(i18n\[lang\]\.appTitle \|\| 'Kanban Parsa'\) \+ ' — ' \+ \(i18n\[lang\]\.versionLabel \|\| ''\)/);
 });
@@ -328,7 +328,7 @@ test('R10 b) required documentation files exist and agree on version 14', () => 
   for (const f of ['README.md', 'SETUP-FIREBASE.md', 'CHANGELOG.md', 'firestore.rules', 'firebase-config.example.js', 'docs/v11-test-log.md', 'docs/v12-test-log.md', 'docs/v13-test-log.md', 'docs/v14-test-log.md']) {
     assert.ok(fs.existsSync(path.join(ROOT, f)), f + ' missing');
   }
-  assert.match(read('CHANGELOG.md'), /^# تغییرات نسخه ۱۴/);
+  assert.match(read('CHANGELOG.md'), /^# تغییرات نسخه ۱۵/);
   assert.ok(read('SETUP-FIREBASE.md').includes('نسخه ۱۴'));
   assert.match(read('README.md'), /docs\/v14-test-log\.md/);
 });

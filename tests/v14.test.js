@@ -1,6 +1,6 @@
 'use strict';
 // Static, logic and migration checks for Kanban v14:
-// (1) version 14 everywhere, (2) self-hosted free fonts, (3) bolder/larger buttons,
+// (1) release 15 metadata with unchanged schema v14, (2) self-hosted free fonts, (3) bolder/larger buttons,
 // (4) inline globe markup, (5) CSP + service worker precache, (6) online/offline logic wiring,
 // (7) v13..v10 key migration (queue, remembered account, backups) and schema 14.
 const test = require('node:test');
@@ -18,21 +18,21 @@ const sha256 = f => crypto.createHash('sha256').update(fs.readFileSync(path.join
 
 const clone_ = clone;
 
-test('V14-1 version is consistently 14 in app, page, i18n, manifest, sw, package, lockfile, logic and example config', () => {
-  assert.match(read('app.js'), /const APP_VERSION = '14';/);
-  assert.match(read('index.html'), /<title>کانبان پارسا — نسخه ۱۴<\/title>/);
-  assert.match(read('index.html'), /class="app-version"[^>]*>نسخه ۱۴</);
-  assert.match(read('i18n.js'), /versionLabel: 'نسخه ۱۴'/);
-  assert.match(read('i18n.js'), /versionLabel: 'Version 14'/);
+test('V14-1 release metadata is version 15 while the schema remains version 14', () => {
+  assert.match(read('app.js'), /const APP_VERSION = '15';/);
+  assert.match(read('index.html'), /<title>کانبان پارسا — نسخه ۱۵<\/title>/);
+  assert.match(read('index.html'), /class="app-version"[^>]*>نسخه ۱۵</);
+  assert.match(read('i18n.js'), /versionLabel: 'نسخه ۱۵'/);
+  assert.match(read('i18n.js'), /versionLabel: 'Version 15'/);
   assert.ok(!/نسخه ۱۳|Version 13/.test(read('i18n.js')));
-  assert.equal(JSON.parse(read('manifest.json')).version, '14');
+  assert.equal(JSON.parse(read('manifest.json')).version, '15');
   assert.match(read('manifest.json'), /"short_name": "کانبان پارسا"/);
-  assert.match(read('sw.js'), /const CACHE_NAME = 'kanban-v14';/);
+  assert.match(read('sw.js'), /const CACHE_NAME = 'kanban-v15';/);
   assert.ok(!/const CACHE_NAME = 'kanban-v13'/.test(read('sw.js')));
-  assert.equal(JSON.parse(read('package.json')).version, '14.0.0');
+  assert.equal(JSON.parse(read('package.json')).version, '15.0.0');
   const lock = JSON.parse(read('package-lock.json'));
-  assert.equal(lock.version, '14.0.0');
-  assert.equal(lock.packages[''].version, '14.0.0');
+  assert.equal(lock.version, '15.0.0');
+  assert.equal(lock.packages[''].version, '15.0.0');
   assert.match(read('package.json'), /"description": "Kanban Parsa PWA \(v14\)/);
   assert.match(read('logic.js'), /const SYNC_SCHEMA_VERSION = 14;/);
   assert.ok(!/SYNC_SCHEMA_VERSION = 13/.test(read('logic.js')));
@@ -42,7 +42,7 @@ test('V14-1 version is consistently 14 in app, page, i18n, manifest, sw, package
   assert.ok(read('README.md').includes('نسخه ۱۴'));
   assert.ok(read('SETUP-FIREBASE.md').includes('نسخه ۱۴'));
   assert.match(read('SETUP-FIREBASE.md'), /^# فعال‌سازی ورود و همگام‌سازی Kanban Parsa v14/);
-  assert.match(read('CHANGELOG.md'), /^# تغییرات نسخه ۱۴/);
+  assert.match(read('CHANGELOG.md'), /^# تغییرات نسخه ۱۵/);
   assert.ok(exists('docs/v14-test-log.md'));
   assert.ok(exists('fonts/FONTS.md'));
   assert.ok(read('fonts/FONTS.md').includes('Estedad') && read('fonts/FONTS.md').includes('Vazirmatn'));

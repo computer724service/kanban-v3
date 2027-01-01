@@ -76,7 +76,7 @@ async function contrast(page, selector, bgSelector) {
       const { context, page, errors } = await newPage(browser, base);
       check('A1 three classic columns render', (await page.locator('.column').count()) === 3);
       check('A2 default cards visible', (await page.locator('.card').count()) === 4, String(await page.locator('.card').count()));
-      check('A3 app version label is v14', (await page.locator('.app-version').innerText()).includes('۱۴'), await page.locator('.app-version').innerText());
+      check('A3 app version label is v15', (await page.locator('.app-version').innerText()).includes('۱۵'), await page.locator('.app-version').innerText());
       const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('kanban-parsa-v2-data')));
       check('A4 saved state has uid + updatedAt', persisted.columns[0].cards[0].uid && persisted.columns[0].cards[0].updatedAt > 0);
       check('A5 no uncaught page errors on load', errors.length === 0, errors.join('|'));
@@ -338,8 +338,8 @@ async function contrast(page, selector, bgSelector) {
       });
       check('I1 service worker active (sw.js)', /sw\.js$/.test(swReady), swReady);
       const cacheNames = await page.evaluate(async () => (await caches.keys()));
-      check('I2 cache name is kanban-v14 and old kanban-v13 cache is gone', cacheNames.includes('kanban-v14') && !cacheNames.includes('kanban-v13'), cacheNames.join(','));
-      const cached = await page.evaluate(async () => { const c = await caches.open('kanban-v14'); return (await c.keys()).map(r => r.url.split('/').pop()); });
+      check('I2 cache name is kanban-v15 and old kanban-v13 cache is gone', cacheNames.includes('kanban-v15') && !cacheNames.includes('kanban-v13'), cacheNames.join(','));
+      const cached = await page.evaluate(async () => { const c = await caches.open('kanban-v15'); return (await c.keys()).map(r => r.url.split('/').pop()); });
       check('I3 app shell cached (index, app.js, styles.css, firebase-sync.js)', ['index.html', 'app.js', 'styles.css', 'firebase-sync.js', 'logic.js'].every(f => cached.includes(f)), cached.join(','));
       await context.setOffline(true);
       let reloadOk = true;
